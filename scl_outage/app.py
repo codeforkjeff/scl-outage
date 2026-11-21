@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 import copy
+from dataclasses import dataclass
 import datetime
 import itertools
 import json
@@ -9,11 +10,12 @@ import os
 import re
 from pathlib import Path
 import time
-from typing import Any, Callable
+from typing import Any, Callable, List
 from zoneinfo import ZoneInfo
 
 import aiofiles
 import aiofiles.os
+from cachetools_async import cached as cached_async
 from cachetools import cached, TTLCache
 from filelock import AsyncFileLock
 import httpx
@@ -37,7 +39,10 @@ TIMEZONE = ZoneInfo("America/Los_Angeles")
 
 EVENTS_PATH = "events.json"
 EVENTS_PATH_LOCK = "events.json.lock"
-EVENTS_FILE_EXPIRATION = 2
+EVENTS_FILE_EXPIRATION = 120
+
+# this should be less than EVENTS_FILE_EXPIRATION
+MAINPAGE_CACHED_EXPIRATION = 60
 
 app = Quart(__name__)
 
@@ -129,7 +134,7 @@ async def get_events() -> tuple[list[Event], float]:
                 events_timestamp = stat.st_mtime
 
             if (
-                time.time() - events_timestamp <= (EVENTS_FILE_EXPIRATION * 60)
+                time.time() - events_timestamp <= EVENTS_FILE_EXPIRATION
                 and events_timestamp > 0
             ):
                 log.debug(f"Loading cached {EVENTS_PATH}")
@@ -149,6 +154,45 @@ async def get_events() -> tuple[list[Event], float]:
                 events_timestamp = stat.st_mtime
     events: list[Event] = json.loads(raw)
     return (events, events_timestamp)
+
+
+@dataclass
+class ExtendedEvents:
+    events: List[Event]
+    events_timestamp: float
+    total_outage_count: int
+    total_people_affected: int
+
+
+@cached_async(cache=TTLCache(maxsize=1, ttl=MAINPAGE_CACHED_EXPIRATION))
+async def get_events_extended() -> ExtendedEvents:
+    """
+    extends the results of get_events() with additional info
+    """
+    events_data, events_timestamp = await get_events()
+    events = copy.deepcopy(events_data)
+
+    total_outage_count = 0
+    total_people_affected = 0
+
+    for e in events:
+        for time_field in ("startTime", "lastUpdatedTime", "etrTime"):
+            val = e.get(time_field)
+            e[time_field] = (
+                timestamp_to_datetime(val)
+                if isinstance(val, (int, float, str)) and val
+                else "Unknown"
+            )
+        e["status"] = e.get("status", "Unknown")
+
+        e["neighborhood"] = get_neighborhood_for_event(e)
+
+        total_outage_count += 1
+        total_people_affected += e["numPeople"]
+
+    return ExtendedEvents(
+        events, events_timestamp, total_outage_count, total_people_affected
+    )
 
 
 def timestamp_to_datetime(
@@ -230,30 +274,7 @@ def get_neighborhood_for_event(
 
 @app.route("/")
 async def index() -> Response:
-    events_data, events_timestamp = await get_events()
-    events = copy.deepcopy(events_data)
-
-    total_outage_count = 0
-    total_people_affected = 0
-
-    for e in events:
-        for time_field in ("startTime", "lastUpdatedTime", "etrTime"):
-            val = e.get(time_field)
-            e[time_field] = (
-                timestamp_to_datetime(val)
-                if isinstance(val, (int, float, str)) and val
-                else "Unknown"
-            )
-        e["status"] = e.get("status", "Unknown")
-
-        e["neighborhood"] = get_neighborhood_for_event(e)
-
-        total_outage_count += 1
-        total_people_affected += e["numPeople"]
-
-    by_neighborhood = list(
-        itertools.groupby(events, lambda e: e.get("neighborhood", "Unknown"))
-    )
+    extended_events = await get_events_extended()
 
     now = get_now()
 
@@ -261,11 +282,12 @@ async def index() -> Response:
         "now": now,
         "ts": int(now.timestamp()),
         "events_file_expiration": EVENTS_FILE_EXPIRATION,
-        "events": events,
-        "by_district": by_neighborhood,
-        "events_date": timestamp_to_datetime(events_timestamp, input_type="seconds"),
-        "total_outage_count": total_outage_count,
-        "total_people_affected": total_people_affected,
+        "events": extended_events.events,
+        "events_date": timestamp_to_datetime(
+            extended_events.events_timestamp, input_type="seconds"
+        ),
+        "total_outage_count": extended_events.total_outage_count,
+        "total_people_affected": extended_events.total_people_affected,
     }
 
     rendered = await render_template("index.jinja", **template_data)
@@ -281,7 +303,8 @@ async def index() -> Response:
 
 @app.route("/events_map/<event_ids_str>")
 async def events_map(event_ids_str: str) -> Response:
-    events, _ = await get_events()
+    extended_events = await get_events_extended()
+    events = extended_events.events
 
     event_ids = sorted([int(e_id.strip()) for e_id in event_ids_str.split(",")])
 
