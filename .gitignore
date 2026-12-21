@@ -10,5 +10,6 @@ wheels/
 .venv
 
 events.json*
+events-pse.json*
 maps/*
 tile_cache/*

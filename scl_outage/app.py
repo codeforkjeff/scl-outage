@@ -19,7 +19,15 @@ from cachetools_async import cached as cached_async
 from cachetools import cached, TTLCache
 from filelock import AsyncFileLock
 import httpx
-from quart import abort, make_response, Quart, render_template, Response, send_file
+from quart import (
+    abort,
+    make_response,
+    Quart,
+    render_template,
+    request,
+    Response,
+    send_file,
+)
 
 from .maps import (
     Event,
@@ -34,12 +42,8 @@ from .neighborhoods.all import get_neighborhood_index
 from .neighborhoods.base import Match
 
 
-URL = "https://utilisocial.io/datacapable/v2/p/scl/map/events"
-
 TIMEZONE = ZoneInfo("America/Los_Angeles")
 
-EVENTS_PATH = "events.json"
-EVENTS_PATH_LOCK = "events.json.lock"
 EVENTS_FILE_EXPIRATION = 120
 
 # this should be less than EVENTS_FILE_EXPIRATION
@@ -47,9 +51,111 @@ MAINPAGE_CACHED_EXPIRATION = 60
 
 app = Quart(__name__)
 
-events_lock = AsyncFileLock(EVENTS_PATH_LOCK)
-
 log = logging.getLogger(__name__)
+
+
+def parse_pse_datetime(s: str) -> int | None:
+    """
+    PSE times look like "12/20 07:01 PM", with no year. Use the year that puts
+    the time closest to now, so dates near New Year's land in the right year.
+    Returns milliseconds since the epoch, or None for values like "To Be Determined".
+    """
+    try:
+        # parse within a leap year so "02/29" works; the real year is chosen below
+        parsed = datetime.datetime.strptime(f"2000 {s}", "%Y %m/%d %I:%M %p")
+    except ValueError:
+        return None
+    now = get_now()
+    candidates = []
+    for year in (now.year - 1, now.year, now.year + 1):
+        try:
+            candidates.append(parsed.replace(year=year, tzinfo=TIMEZONE))
+        except ValueError:  # Feb 29 in a non-leap year
+            pass
+    closest = min(candidates, key=lambda dt: abs(dt - now))
+    return int(closest.timestamp() * 1000)
+
+
+def parse_pse_events(raw: str) -> list[Event]:
+    """
+    converts Puget Sound Energy's outage map data into the same shape as
+    Seattle City Light events
+    """
+    events: list[Event] = []
+    for item in json.loads(raw)["PseMap"]:
+        provider = item["DataProvider"]
+        attrs = {a["Name"]: a["Value"] for a in provider["Attributes"]}
+        poi = provider["PointOfInterest"]
+        ring = [
+            [float(p["Longitude"]), float(p["Latitude"])]
+            for p in item.get("Polygon") or []
+        ]
+        event: Event = {
+            "id": poi["Id"],
+            "title": "Planned Outage" if poi.get("PlannedOutage") else "Outage",
+            "numPeople": int(attrs.get("Customers impacted") or 0),
+            "status": attrs.get("Status") or "Unknown",
+            "cause": attrs.get("Cause") or "Unknown",
+            # the app uses numeric identifiers in map URLs, so drop the "INC" prefix
+            "identifier": re.sub(r"\D", "", attrs.get("Outage ID") or poi["Id"]),
+            "latitude": float(poi["Latitude"]),
+            "longitude": float(poi["Longitude"]),
+            "city": poi.get("Title") or "Unknown",
+            "state": "WA",
+        }
+        for field, attr in (
+            ("startTime", "Start time"),
+            ("lastUpdatedTime", "Last update"),
+            ("etrTime", "Est. restoration time"),
+        ):
+            value = attrs.get(attr) or ""
+            event[field] = parse_pse_datetime(value) or value or "Unknown"
+        if ring:
+            event["polygons"] = {
+                "type": "polygon",
+                "spatialReference": {"latestWkid": 4326, "wkid": 4326},
+                "rings": [ring],
+                "hasZ": False,
+                "hasM": False,
+            }
+        events.append(event)
+    return events
+
+
+@dataclass(frozen=True)
+class Utility:
+    name: str
+    official_url: str
+    feed_url: str
+    events_path: str
+    # env var that points at a local events file, for development
+    events_path_env: str
+    parse: Callable[[str], list[Event]]
+
+
+UTILITIES = {
+    "scl": Utility(
+        name="Seattle City Light",
+        official_url="https://www.seattle.gov/city-light/outages",
+        feed_url="https://utilisocial.io/datacapable/v2/p/scl/map/events",
+        events_path="events.json",
+        events_path_env="EVENTS_PATH",
+        parse=json.loads,
+    ),
+    "pse": Utility(
+        name="Puget Sound Energy",
+        official_url="https://www.pse.com/en/outage/outage-map",
+        feed_url="https://www.pse.com/api/sitecore/OutageMap/AnonymoussMapListView",
+        events_path="events-pse.json",
+        events_path_env="PSE_EVENTS_PATH",
+        parse=parse_pse_events,
+    ),
+}
+
+events_locks = {
+    key: AsyncFileLock(utility.events_path + ".lock")
+    for key, utility in UTILITIES.items()
+}
 
 day_suffixes = defaultdict(lambda: "th", {1: "st", 2: "nd", 3: "rd"})
 special_suffixes = {11: "th", 12: "th", 13: "th"}
@@ -118,43 +224,46 @@ def get_now() -> datetime.datetime:
     return datetime.datetime.now(tz=TIMEZONE)
 
 
-async def get_events() -> tuple[list[Event], float]:
+async def get_events(utility_key: str = "scl") -> tuple[list[Event], float]:
+    utility = UTILITIES[utility_key]
+    events_path = utility.events_path
     raw = None
     events_timestamp: float = 0
 
-    from_environ = os.environ.get("EVENTS_PATH")
+    from_environ = os.environ.get(utility.events_path_env)
     if from_environ:
         async with aiofiles.open(from_environ, encoding="utf-8") as f:
             raw = await f.read()
     else:
-        if await aiofiles.os.path.exists(EVENTS_PATH):
-            stat = await aiofiles.os.stat(EVENTS_PATH)
+        if await aiofiles.os.path.exists(events_path):
+            stat = await aiofiles.os.stat(events_path)
             events_timestamp = stat.st_mtime
-        async with events_lock:
-            if await aiofiles.os.path.exists(EVENTS_PATH):
-                stat = await aiofiles.os.stat(EVENTS_PATH)
+        async with events_locks[utility_key]:
+            if await aiofiles.os.path.exists(events_path):
+                stat = await aiofiles.os.stat(events_path)
                 events_timestamp = stat.st_mtime
 
             if (
                 time.time() - events_timestamp <= EVENTS_FILE_EXPIRATION
                 and events_timestamp > 0
             ):
-                log.debug(f"Loading cached {EVENTS_PATH}")
-                async with aiofiles.open(EVENTS_PATH, encoding="utf-8") as f:
+                log.debug(f"Loading cached {events_path}")
+                async with aiofiles.open(events_path, encoding="utf-8") as f:
                     raw = await f.read()
             else:
-                log.debug(f"Making request to {URL}")
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    resp = await client.get(URL)
+                log.debug(f"Making request to {utility.feed_url}")
+                # PSE's response is ~5 MB, so allow more time than SCL needs
+                async with httpx.AsyncClient(timeout=30.0) as client:
+                    resp = await client.get(utility.feed_url)
                     resp.raise_for_status()
                     raw = resp.text
                 async with aiofiles.open(
-                    EVENTS_PATH, "w", encoding="utf-8"
+                    events_path, "w", encoding="utf-8"
                 ) as output_file:
                     await output_file.write(raw)
-                stat = await aiofiles.os.stat(EVENTS_PATH)
+                stat = await aiofiles.os.stat(events_path)
                 events_timestamp = stat.st_mtime
-    events: list[Event] = json.loads(raw)
+    events = utility.parse(raw)
     return (events, events_timestamp)
 
 
@@ -166,12 +275,14 @@ class ExtendedEvents:
     total_people_affected: int
 
 
-@cached_async(cache=TTLCache(maxsize=1, ttl=MAINPAGE_CACHED_EXPIRATION))
-async def get_events_extended() -> ExtendedEvents:
+@cached_async(
+    cache=TTLCache(maxsize=len(UTILITIES), ttl=MAINPAGE_CACHED_EXPIRATION)
+)
+async def get_events_extended(utility_key: str = "scl") -> ExtendedEvents:
     """
     extends the results of get_events() with additional info
     """
-    events_data, events_timestamp = await get_events()
+    events_data, events_timestamp = await get_events(utility_key)
     events = copy.deepcopy(events_data)
 
     total_outage_count = 0
@@ -180,6 +291,9 @@ async def get_events_extended() -> ExtendedEvents:
     for e in events:
         for time_field in ("startTime", "lastUpdatedTime", "etrTime"):
             val = e.get(time_field)
+            if isinstance(val, str) and val and not val.isdigit():
+                # text such as PSE's "To Be Determined" is shown as is
+                continue
             e[time_field] = (
                 timestamp_to_datetime(val)
                 if isinstance(val, (int, float, str)) and val
@@ -282,18 +396,38 @@ def get_neighborhood_for_event(
     return event["city"]
 
 
-@app.route("/")
-async def index() -> Response:
-    extended_events = await get_events_extended()
+def filter_by_area(events: List[Event]) -> List[Event]:
+    """
+    keeps events whose neighborhood or city contains the "area" query param,
+    so PSE's long list can be narrowed to one town, e.g. ?area=Bellevue
+    """
+    area = request.args.get("area", "").strip().lower()
+    if not area:
+        return events
+    return [
+        e
+        for e in events
+        if area in e.get("neighborhood", "").lower() or area in e["city"].lower()
+    ]
+
+
+@app.route("/", defaults={"utility_key": "scl"})
+@app.route("/<any(pse):utility_key>/")
+async def index(utility_key: str) -> Response:
+    extended_events = await get_events_extended(utility_key)
+    events = filter_by_area(extended_events.events)
 
     now = get_now()
 
     template_data = {
+        "utility": UTILITIES[utility_key],
+        "utility_key": utility_key,
         "now": now,
         "ts": int(now.timestamp()),
         "events_file_expiration": EVENTS_FILE_EXPIRATION,
-        "events": extended_events.events,
-        "has_any_polygons": any(has_polygons(e) for e in extended_events.events),
+        "events": events,
+        "area": request.args.get("area", "").strip(),
+        "has_any_polygons": any(has_polygons(e) for e in events),
         "events_date": timestamp_to_datetime(
             extended_events.events_timestamp, input_type="seconds"
         ),
@@ -327,15 +461,17 @@ async def _send_events_map(events: List[Event]) -> Response:
     return await send_file(image_path, mimetype="image/gif")
 
 
-@app.route("/events_map/all")
-async def events_map_all() -> Response:
-    extended_events = await get_events_extended()
-    return await _send_events_map(extended_events.events)
+@app.route("/events_map/all", defaults={"utility_key": "scl"})
+@app.route("/<any(pse):utility_key>/events_map/all")
+async def events_map_all(utility_key: str) -> Response:
+    extended_events = await get_events_extended(utility_key)
+    return await _send_events_map(filter_by_area(extended_events.events))
 
 
-@app.route("/events_map/<event_ids_str>")
-async def events_map(event_ids_str: str) -> Response:
-    extended_events = await get_events_extended()
+@app.route("/events_map/<event_ids_str>", defaults={"utility_key": "scl"})
+@app.route("/<any(pse):utility_key>/events_map/<event_ids_str>")
+async def events_map(event_ids_str: str, utility_key: str) -> Response:
+    extended_events = await get_events_extended(utility_key)
     events = extended_events.events
 
     try:
