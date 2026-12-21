@@ -56,7 +56,7 @@ class Event(TypedDict):
     identifier: str
     latitude: float
     longitude: float
-    polygons: EventPolygons
+    polygons: NotRequired[EventPolygons]
     city: str
     state: str
     neighborhood: NotRequired[str]
@@ -393,6 +393,10 @@ def get_rings(events: Iterable[Event]) -> Rings:
         if poly_obj:
             rings.extend(poly_obj.get("rings", []))
     return rings
+
+
+def has_polygons(event: Event) -> bool:
+    return any(ring for ring in get_rings([event]))
 
 
 def geojson_geometry_to_rings(geom: dict[str, Any] | None) -> Rings:

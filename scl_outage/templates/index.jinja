@@ -306,6 +306,22 @@
       outline-offset: 2px;
     }
 
+    .map-link.is-disabled {
+      color: var(--text-muted);
+      text-decoration: none;
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .map-link.is-disabled:hover {
+      color: var(--text-muted);
+      background-color: transparent;
+    }
+
+    .all-map-link.is-disabled:hover {
+      background-color: var(--btn-bg);
+    }
+
     .hidden {
       display: none !important;
     }
@@ -679,11 +695,14 @@
       if (!tbody) return;
 
       const eventRows = Array.from(tbody.querySelectorAll('tr.event-row'));
-      const rowPairs = eventRows.map((row) => ({
-        eventRow: row,
-        mapRow: row.nextElementSibling,
-        sortVal: (row.cells[colIndex] && row.cells[colIndex].dataset.sortValue) || ''
-      }));
+      const rowPairs = eventRows.map((row) => {
+        const nextRow = row.nextElementSibling;
+        return {
+          eventRow: row,
+          mapRow: nextRow && nextRow.classList.contains('map-row') ? nextRow : null,
+          sortVal: (row.cells[colIndex] && row.cells[colIndex].dataset.sortValue) || ''
+        };
+      });
 
       rowPairs.sort((a, b) => {
         if (a.sortVal < b.sortVal) return isDesc ? 1 : -1;
@@ -693,7 +712,9 @@
 
       rowPairs.forEach(({ eventRow, mapRow }) => {
         tbody.appendChild(eventRow);
-        tbody.appendChild(mapRow);
+        if (mapRow) {
+          tbody.appendChild(mapRow);
+        }
       });
     };
   </script>
@@ -716,6 +737,7 @@
     {% if events|length > 0 %}
     <main class="events-list">
       <div class="all-map-section">
+        {% if has_any_polygons %}
         <a
           href="events_map/all?ts={{ ts }}"
           class="map-link all-map-link"
@@ -743,6 +765,15 @@
             >
           </div>
         </div>
+        {% else %}
+        <span
+          class="map-link all-map-link is-disabled"
+          id="map-link-all"
+          role="button"
+          aria-disabled="true"
+          title="No map data available"
+        >Show Map of All Outages</span>
+        {% endif %}
       </div>
       <div class="table-controls">
         <label for="sort-select" class="sort-label">Sort by</label>
@@ -782,6 +813,7 @@
           </thead>
           <tbody>
             {% for e in events %}
+            {% set event_has_polygons = has_polygons(e) %}
             <tr class="event-row" id="row-{{ e.identifier }}">
               <td class="col-neighborhood" data-label="Neighborhood" data-sort-value="{{ neighborhood_sortable(e.neighborhood) }}">{{ e.neighborhood }}</td>
               <td class="col-title" data-label="Title" data-sort-value="{{ e.title | lower }}">{{ e.title }}</td>
@@ -796,6 +828,7 @@
               <td class="col-etr" data-label="Est Restoration" data-sort-value="{{ e.etrTime.isoformat() if e.etrTime is not string else e.etrTime }}">{{ pretty_datetime(e.etrTime) }}</td>
               <td class="col-updated" data-label="Updated" data-sort-value="{{ e.lastUpdatedTime.isoformat() if e.lastUpdatedTime is not string else e.lastUpdatedTime }}">{{ pretty_datetime(e.lastUpdatedTime) }}</td>
               <td class="col-map" data-label="Map">
+                {% if event_has_polygons %}
                 <a
                   href="events_map/{{ e.identifier }}?ts={{ ts }}"
                   class="map-link"
@@ -805,8 +838,18 @@
                   aria-controls="map-row-{{ e.identifier }}"
                   onclick="toggleMap(this, '{{ e.identifier }}', event); return false;"
                 >Show Map</a>
+                {% else %}
+                <span
+                  class="map-link is-disabled"
+                  id="map-link-{{ e.identifier }}"
+                  role="button"
+                  aria-disabled="true"
+                  title="No map data available"
+                >Show Map</span>
+                {% endif %}
               </td>
             </tr>
+            {% if event_has_polygons %}
             <tr class="map-row hidden" id="map-row-{{ e.identifier }}">
               <td colspan="9" class="map-cell">
                 <div class="map-container map-container-{{ e.identifier }}">
@@ -825,6 +868,7 @@
                 </div>
               </td>
             </tr>
+            {% endif %}
             {% endfor %}
           </tbody>
         </table>

@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock
 
 from scl_outage.app import ExtendedEvents, app, get_neighborhood_for_event
-from scl_outage.maps import map_filename
+from scl_outage.maps import has_polygons, map_filename
 
 app_module = importlib.import_module("scl_outage.app")
 SAMPLE_EVENTS_DIR = Path(__file__).parent.parent / "sample_events"
@@ -157,3 +157,106 @@ async def test_events_map_all_returns_404_when_no_events(monkeypatch):
     client = app.test_client()
     response = await client.get("/events_map/all")
     assert response.status_code == 404
+
+
+def _prepare_events(events):
+    for e in events:
+        for time_field in ("startTime", "lastUpdatedTime", "etrTime"):
+            val = e.get(time_field)
+            e[time_field] = (
+                app_module.timestamp_to_datetime(val)
+                if isinstance(val, (int, float, str)) and val
+                else "Unknown"
+            )
+        e["neighborhood"] = "Test Neighborhood"
+        e["status"] = e.get("status", "Unknown")
+    return events
+
+
+def test_has_polygons():
+    with_poly = json.loads(
+        (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(encoding="utf-8")
+    )[0]
+    without_poly = json.loads(
+        (SAMPLE_EVENTS_DIR / "events-no-polygons.json").read_text(encoding="utf-8")
+    )[0]
+
+    assert has_polygons(with_poly) is True
+    assert has_polygons(without_poly) is False
+    assert has_polygons({**without_poly, "polygons": None}) is False
+    assert has_polygons({**without_poly, "polygons": {}}) is False
+    assert has_polygons({**without_poly, "polygons": {"rings": []}}) is False
+    assert has_polygons({**without_poly, "polygons": {"rings": [[]]}}) is False
+
+
+async def test_index_disables_map_links_when_no_polygons(monkeypatch):
+    events = _prepare_events(
+        json.loads(
+            (SAMPLE_EVENTS_DIR / "events-no-polygons.json").read_text(encoding="utf-8")
+        )[:5]
+    )
+    extended = ExtendedEvents(
+        events=events,
+        events_timestamp=1797888734.0,
+        total_outage_count=len(events),
+        total_people_affected=sum(e["numPeople"] for e in events),
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=extended)
+    )
+
+    client = app.test_client()
+    response = await client.get("/")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    assert 'href="events_map/' not in body
+    assert 'src="events_map/' not in body
+    assert 'id="map-row-' not in body
+    assert 'class="map-link all-map-link is-disabled"' in body
+    assert "Show Map of All Outages" in body
+    for e in events:
+        assert f'id="map-link-{e["identifier"]}"' in body
+    assert body.count('aria-disabled="true"') == len(events) + 1
+
+
+async def test_index_mixed_polygon_and_no_polygon_events(monkeypatch):
+    with_poly = json.loads(
+        (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(encoding="utf-8")
+    )[0]
+    without_poly = json.loads(
+        (SAMPLE_EVENTS_DIR / "events-no-polygons.json").read_text(encoding="utf-8")
+    )[0]
+    empty_rings = copy.deepcopy(without_poly)
+    empty_rings["identifier"] = "999999"
+    empty_rings["polygons"] = {"rings": []}
+
+    events = _prepare_events([with_poly, without_poly, empty_rings])
+    extended = ExtendedEvents(
+        events=events,
+        events_timestamp=1797888734.0,
+        total_outage_count=len(events),
+        total_people_affected=sum(e["numPeople"] for e in events),
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=extended)
+    )
+
+    client = app.test_client()
+    response = await client.get("/")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    # All-outages map link is enabled since at least one event has polygons
+    assert 'href="events_map/all?ts=' in body
+
+    # Event with polygons has enabled Show Map link and map row
+    assert f'href="events_map/{with_poly["identifier"]}?ts=' in body
+    assert f'id="map-row-{with_poly["identifier"]}"' in body
+
+    # Events without polygons have disabled Show Map links and no map rows
+    for e in (without_poly, empty_rings):
+        assert f'href="events_map/{e["identifier"]}' not in body
+        assert f'id="map-row-{e["identifier"]}"' not in body
+        assert f'id="map-link-{e["identifier"]}"' in body
+    assert body.count('aria-disabled="true"') == 2

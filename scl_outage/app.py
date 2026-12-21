@@ -26,6 +26,7 @@ from .maps import (
     generate_map,
     get_min_max,
     get_rings,
+    has_polygons,
     map_filename,
     MILES_PER_DEG_LAT,
 )
@@ -106,6 +107,7 @@ def utility_processor() -> dict[str, Callable[..., Any]]:
             return s
 
     return dict(
+        has_polygons=has_polygons,
         neighborhood_sortable=neighborhood_sortable,
         pretty_datetime=pretty_datetime,
     )
@@ -237,13 +239,21 @@ def get_neighborhood_for_event(
     using the indexes available to us
     """
     rings = get_rings([event])
-    lat_min, lat_max, lon_min, lon_max = get_min_max(rings)
 
-    lat_mid = lat_min + ((lat_max - lat_min) / 2)
-    lon_mid = lon_min + ((lon_max - lon_min) / 2)
+    if rings:
+        lat_min, lat_max, lon_min, lon_max = get_min_max(rings)
+
+        lat_mid = lat_min + ((lat_max - lat_min) / 2)
+        lon_mid = lon_min + ((lon_max - lon_min) / 2)
+    else:
+        lat_mid = float(event.get("latitude"))
+        lon_mid = float(event.get("longitude"))
 
     match = get_neighborhood_index().find_neighborhood(lat_mid, lon_mid)
     if match:
+        if not rings:
+            return match.neighborhood.name
+
         # sometimes the geometry rings includes a tiny geographical location
         # that is wildly far away from what is clearly the "main" area.
         # the midpoint algorithm above will end up using a point that is far
@@ -283,6 +293,7 @@ async def index() -> Response:
         "ts": int(now.timestamp()),
         "events_file_expiration": EVENTS_FILE_EXPIRATION,
         "events": extended_events.events,
+        "has_any_polygons": any(has_polygons(e) for e in extended_events.events),
         "events_date": timestamp_to_datetime(
             extended_events.events_timestamp, input_type="seconds"
         ),
