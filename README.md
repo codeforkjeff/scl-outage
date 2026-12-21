@@ -25,7 +25,8 @@ Load http://localhost:9000
 ```sh
 DEV=1 uv run uvicorn --reload scl_outage:app
 
-# use a sample events file
+# use a sample events file instead of loading live data from SCL.
+# files in sample_events are actual responses from the their API
 DEV=1 EVENTS_PATH=sample_events/events-multiple-areas.json uv run uvicorn --reload scl_outage:app
 
 # run tests
