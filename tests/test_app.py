@@ -28,8 +28,8 @@ def test_map_filename():
     )
     single_name = map_filename([events[0]])
     assert single_name.startswith("region_")
-    assert single_name.endswith(".png")
-    assert len(single_name) == len("region_") + 32 + 1 + 32 + len(".png")
+    assert single_name.endswith(".gif")
+    assert len(single_name) == len("region_") + 32 + 1 + 32 + len(".gif")
 
     # Order of input events should not affect the filename
     assert map_filename(events) == map_filename(list(reversed(events)))
@@ -43,7 +43,7 @@ def test_map_filename():
 
     many_name = map_filename(many_events)
     assert many_name.startswith("region_")
-    assert many_name.endswith(".png")
+    assert many_name.endswith(".gif")
     assert len(many_name) == len(single_name)
 
 
@@ -99,7 +99,7 @@ async def test_index_omits_all_outages_map_link_when_no_events(monkeypatch):
     assert "events_map/all" not in body
 
 
-async def test_events_map_all_returns_png_and_caches(monkeypatch, tmp_path):
+async def test_events_map_all_returns_gif_and_caches(monkeypatch, tmp_path):
     events = json.loads(
         (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(encoding="utf-8")
     )
@@ -114,13 +114,16 @@ async def test_events_map_all_returns_png_and_caches(monkeypatch, tmp_path):
     )
     monkeypatch.chdir(tmp_path)
 
-    fake_png = b"\x89PNG\r\n\x1a\nfake-png-content"
+    # content doesn't actually matter
+    fake_gif = b"STUFF"
     calls = []
 
-    async def fake_generate_map(evts, output_path, zoom_override, padding_miles, use_osm):
+    async def fake_generate_map(
+        evts, output_path, zoom_override, padding_miles, use_osm
+    ):
         calls.append(evts)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_bytes(fake_png)
+        output_path.write_bytes(fake_gif)
         return output_path
 
     monkeypatch.setattr(app_module, "generate_map", fake_generate_map)
@@ -128,15 +131,15 @@ async def test_events_map_all_returns_png_and_caches(monkeypatch, tmp_path):
     client = app.test_client()
     response = await client.get("/events_map/all")
     assert response.status_code == 200
-    assert response.mimetype == "image/png"
-    assert await response.get_data() == fake_png
+    assert response.mimetype == "image/gif"
+    assert await response.get_data() == fake_gif
     assert len(calls) == 1
     assert len(calls[0]) == len(events)
 
     # Second call should serve the cached file without regenerating
     response2 = await client.get("/events_map/all")
     assert response2.status_code == 200
-    assert await response2.get_data() == fake_png
+    assert await response2.get_data() == fake_gif
     assert len(calls) == 1
 
 

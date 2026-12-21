@@ -309,11 +309,11 @@ async def _send_events_map(events: List[Event]) -> Response:
     image_path = output_dir / map_filename(events)
 
     if not await aiofiles.os.path.exists(image_path):
-        result = await generate_map(events, image_path, None, 0.35, True)
+        result = await generate_map(events, image_path, None, 0.25, True)
         if result is None:
             abort(404, description="No map geometry available for events")
 
-    return await send_file(image_path, mimetype="image/png")
+    return await send_file(image_path, mimetype="image/gif")
 
 
 @app.route("/events_map/all")

@@ -9,7 +9,7 @@ I made this so I can view outage information quickly on my phone, which has
 bad reception when my home internet is down. The Seattle City Light page makes
 over 300 requests and fetches over 5 MB (compressed) of assets. This app renders
 a simple text list of outages that's ~20 KB and static map images that average
-~300 KB.
+~500 KB.
 
 # How to Run
 

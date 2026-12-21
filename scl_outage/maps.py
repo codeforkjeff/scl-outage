@@ -65,9 +65,10 @@ class Event(TypedDict):
 CACHE_DIR = "tile_cache"
 DEFAULT_INPUT = Path("events.json")
 DEFAULT_OUTPUT = Path("maps")
-DEFAULT_PADDING = 0.5  # miles
+DEFAULT_PADDING = 0.3  # miles
 DEFAULT_ZOOM = None  # auto-select
 TILE_SIZE = 256
+TARGET_WIDTH_PX = 800
 OSM_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 USER_AGENT = "SclOutage/1.0"
 
@@ -99,15 +100,18 @@ def pad_bbox(
     return (lat_min - d_lat, lat_max + d_lat, lon_min - d_lon, lon_max + d_lon)
 
 
-def choose_zoom(lat_span: float, lon_span: float, max_px: int = 1024) -> int:
-    """Highest zoom where the padded bbox fits in max_px x max_px."""
-    for z in range(18, 8, -1):
+def choose_zoom(lon_span: float, target_width_px: int | None = None) -> int:
+    """Smallest zoom level (up to 18) where the padded bbox width is at least target_width_px."""
+    if lon_span <= 0:
+        return 18
+
+    min_width_px = TARGET_WIDTH_PX if target_width_px is None else target_width_px
+    for z in range(1, 19):
         n = 2**z
         px_x = lon_span / (360.0 / n) * TILE_SIZE
-        px_y = lat_span / (180.0 / n) * TILE_SIZE
-        if px_x <= max_px and px_y <= max_px:
+        if px_x >= min_width_px:
             return z
-    return 10
+    return 18
 
 
 def cache_filename(params: Iterable[Any]) -> str:
@@ -179,7 +183,7 @@ def map_filename(events: List[Event]) -> str:
 
     rings_hash = md5(str(get_rings(events_sorted)).encode("utf-8")).hexdigest()
 
-    return f"region_{event_ids_hash}_{rings_hash}.png"
+    return f"region_{event_ids_hash}_{rings_hash}.gif"
 
 
 async def osm_render(
@@ -194,10 +198,10 @@ async def osm_render(
     fx_min, fy_max = deg2num(lat_min, lon_min, zoom)
     fx_max, fy_min = deg2num(lat_max, lon_max, zoom)
 
-    tx_min = int(math.floor(fx_min)) - 1
-    ty_min = int(math.floor(fy_min)) - 1
-    tx_max = int(math.floor(fx_max)) + 1
-    ty_max = int(math.floor(fy_max)) + 1
+    tx_min = int(math.floor(fx_min))
+    ty_min = int(math.floor(fy_min))
+    tx_max = int(math.floor(fx_max))
+    ty_max = int(math.floor(fy_max))
     max_t = 2**zoom - 1
 
     cols = tx_max - tx_min + 1
@@ -272,9 +276,10 @@ def mpl_render(
     lat_span = lat_max - lat_min
     aspect = lon_span / max(lat_span, 1e-9)
 
-    fig_w = 8.0
+    dpi = 150
+    fig_w = TARGET_WIDTH_PX / dpi
     fig_h = max(fig_w / aspect, 2.0)
-    fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=150)
+    fig, ax = plt.subplots(figsize=(fig_w, fig_h), dpi=dpi)
     ax.set_facecolor("#e8f4f8")
     fig.patch.set_facecolor("#e8f4f8")
 
@@ -464,19 +469,15 @@ async def generate_map_from_rings(
     event: Event | dict[str, Any] | None = None,
 ) -> Path | None:
     e_lat_min, e_lat_max, e_lon_min, e_lon_max = get_min_max(rings)
-    if (
-        e_lat_min is None
-        or e_lat_max is None
-        or e_lon_min is None
-        or e_lon_max is None
-    ):
+    if e_lat_min is None or e_lat_max is None or e_lon_min is None or e_lon_max is None:
         return None
 
     lat_min, lat_max, lon_min, lon_max = pad_bbox(
         e_lat_min, e_lat_max, e_lon_min, e_lon_max, padding_miles
     )
 
-    zoom = zoom_override or choose_zoom(lat_max - lat_min, lon_max - lon_min)
+    zoom = zoom_override or choose_zoom(lon_max - lon_min)
+    log.debug(f"zoom is {zoom}")
 
     if use_osm:
         img = await osm_render(rings, lat_min, lat_max, lon_min, lon_max, zoom)
@@ -486,7 +487,7 @@ async def generate_map_from_rings(
         )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    await asyncio.to_thread(img.save, output_path, "PNG", optimize=True)
+    await asyncio.to_thread(img.save, output_path, "GIF", optimize=True)
     return output_path
 
 
@@ -568,7 +569,9 @@ async def async_main() -> None:
         log.debug(f"[{i+1:>3}/{len(events)}] #{label}  {city}")
         try:
             output_path = out_dir / map_filename([ev])
-            out = await generate_map([ev], output_path, args.zoom, args.padding, use_osm)
+            out = await generate_map(
+                [ev], output_path, args.zoom, args.padding, use_osm
+            )
             if out:
                 log.debug(f"ok  {out.name}")
                 ok += 1

@@ -4,7 +4,10 @@ import pytest
 from PIL import Image
 
 from scl_outage.maps import (
+    TARGET_WIDTH_PX,
+    TILE_SIZE,
     check_network,
+    choose_zoom,
     fetch_tile,
     generate_map_from_rings,
     get_geojson_rings,
@@ -84,6 +87,26 @@ def test_pad_bbox():
     assert lat_max > 47.7
     assert lon_min < -122.4
     assert lon_max > -122.3
+
+
+def test_choose_zoom_meets_minimum_width():
+    # City-wide Seattle outage span (~0.15 deg longitude):
+    # z=13 is ~874px (< 1000), so it picks z=14 (~1748px)
+    z_city = choose_zoom(0.15, target_width_px=1000)
+    assert z_city == 14
+    assert 0.15 / (360.0 / (2 ** (z_city - 1))) * TILE_SIZE < 1000
+    assert 0.15 / (360.0 / (2**z_city)) * TILE_SIZE >= 1000
+
+    # Single neighborhood outage span (~0.016 deg longitude):
+    # z=16 is ~746px (< 1000), so it picks z=17 (~1491px)
+    assert choose_zoom(0.016, target_width_px=1000) == 17
+
+    # Default uses TARGET_WIDTH_PX
+    assert choose_zoom(0.15) == choose_zoom(0.15, target_width_px=TARGET_WIDTH_PX)
+
+    # Very small or degenerate span caps at max zoom 18
+    assert choose_zoom(0.001, target_width_px=1000) == 18
+    assert choose_zoom(0.0) == 18
 
 
 @pytest.mark.asyncio

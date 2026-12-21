@@ -60,11 +60,11 @@ async def load() -> None:
 
 
 async def coverage(
-    output_path: Path | str = Path("coverage.png"),
+    output_path: Path | str = Path("coverage.gif"),
 ) -> Path:
     target_path = Path(output_path)
     if target_path.is_dir():
-        target_path = target_path / "coverage.png"
+        target_path = target_path / "coverage.gif"
 
     def x(val: Any) -> dict[str, Any]:
         tmp = mapping(val)
@@ -122,8 +122,8 @@ async def async_main() -> None:
         "--output",
         "-o",
         type=Path,
-        default=Path("coverage.png"),
-        help="output image path for coverage command (default: coverage.png)",
+        default=Path("coverage.gif"),
+        help="output image path for coverage command (default: coverage.gif)",
     )
     parser.add_argument(
         "--indexes",
