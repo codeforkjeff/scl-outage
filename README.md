@@ -55,3 +55,7 @@ Sometimes the region data for an outage seems corrupt. For example,
 the first outage in `sample_events/events-weird-regions.json` is clearly
 in Rainier Valley but the region data includes a tiny speck in Capitol Hill.
 So the map ends up being huge.
+
+Sometimes there is no region data at all for events. This happened on 12/21/26
+after a snowstorm. See the `sample_events/events-no-polygons.json` file.
+When this is the case, the map buttons are disabled.
