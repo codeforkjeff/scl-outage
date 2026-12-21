@@ -101,6 +101,35 @@
       margin-top: 1rem;
     }
 
+    .all-map-section {
+      margin-bottom: 1rem;
+    }
+
+    .all-map-link {
+      background-color: var(--btn-bg);
+      border: 1px solid var(--btn-border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .all-map-panel {
+      margin-top: 0.75rem;
+      padding: 1rem;
+      background-color: var(--card-bg);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .all-map-panel .map-container {
+      position: static;
+      max-width: 100%;
+    }
+
+    .all-map-panel .map-container img {
+      max-height: 640px;
+    }
+
     .table-controls {
       display: none;
     }
@@ -563,10 +592,13 @@
       const isHidden = mapRow.classList.contains('hidden');
       const eventRow = document.getElementById(`row-${eventId}`);
 
+      const showLabel = srcElement.dataset.showLabel || "Show Map";
+      const hideLabel = srcElement.dataset.hideLabel || "Hide Map";
+
       if (isHidden) {
         mapRow.classList.remove('hidden');
         if (eventRow) eventRow.classList.add('is-expanded');
-        srcElement.textContent = "Hide Map";
+        srcElement.textContent = hideLabel;
         srcElement.setAttribute('aria-expanded', 'true');
 
         const img = mapRow.querySelector('img');
@@ -582,7 +614,7 @@
       } else {
         mapRow.classList.add('hidden');
         if (eventRow) eventRow.classList.remove('is-expanded');
-        srcElement.textContent = "Show Map";
+        srcElement.textContent = showLabel;
         srcElement.setAttribute('aria-expanded', 'false');
       }
     };
@@ -688,6 +720,35 @@
 
     {% if events|length > 0 %}
     <main class="events-list">
+      <div class="all-map-section">
+        <a
+          href="events_map/all?ts={{ ts }}"
+          class="map-link all-map-link"
+          id="map-link-all"
+          role="button"
+          aria-expanded="false"
+          aria-controls="map-row-all"
+          data-show-label="Show Map of All Outages"
+          data-hide-label="Hide Map of All Outages"
+          onclick="toggleMap(this, 'all', event); return false;"
+        >Show Map of All Outages</a>
+        <div class="all-map-panel hidden" id="map-row-all">
+          <div class="map-container map-container-all">
+            <div class="map-loader" id="loader-all">
+              <span class="map-spinner" aria-hidden="true"></span>
+              <span class="loader-text">Loading map...</span>
+            </div>
+            <img
+              src="events_map/all?ts={{ ts }}"
+              class="is-loading"
+              loading="lazy"
+              alt="Map of all affected outage areas"
+              onload="handleMapLoad(this, 'all')"
+              onerror="handleMapError(this, 'all')"
+            >
+          </div>
+        </div>
+      </div>
       <div class="table-controls">
         <label for="sort-select" class="sort-label">Sort by</label>
         <select id="sort-select" class="sort-select" onchange="sortTable(this.value)">

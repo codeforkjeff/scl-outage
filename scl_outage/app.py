@@ -301,12 +301,36 @@ async def index() -> Response:
     return response
 
 
+async def _send_events_map(events: List[Event]) -> Response:
+    if not events:
+        abort(404, description="No outage events found")
+
+    output_dir = Path("maps")
+    image_path = output_dir / map_filename(events)
+
+    if not await aiofiles.os.path.exists(image_path):
+        result = await generate_map(events, image_path, None, 0.35, True)
+        if result is None:
+            abort(404, description="No map geometry available for events")
+
+    return await send_file(image_path, mimetype="image/png")
+
+
+@app.route("/events_map/all")
+async def events_map_all() -> Response:
+    extended_events = await get_events_extended()
+    return await _send_events_map(extended_events.events)
+
+
 @app.route("/events_map/<event_ids_str>")
 async def events_map(event_ids_str: str) -> Response:
     extended_events = await get_events_extended()
     events = extended_events.events
 
-    event_ids = sorted([int(e_id.strip()) for e_id in event_ids_str.split(",")])
+    try:
+        event_ids = sorted([int(e_id.strip()) for e_id in event_ids_str.split(",")])
+    except ValueError:
+        abort(400, description=f"Invalid event ids: {event_ids_str}")
 
     # note we use 'identifier' which is the publicly visible ID on the frontend,
     # and not the 'id' field
@@ -318,10 +342,4 @@ async def events_map(event_ids_str: str) -> Response:
         )
         abort(404, description=f"Non existent event ids: {non_existent}")
 
-    output_dir = Path("maps")
-    image_path = output_dir / map_filename(filtered_events)
-
-    if not await aiofiles.os.path.exists(image_path):
-        await generate_map(filtered_events, image_path, None, 0.35, True)
-
-    return await send_file(image_path, mimetype="image/png")
+    return await _send_events_map(filtered_events)
