@@ -48,3 +48,10 @@ To generate a single map image showing which neighborhoods we have coverage for:
 ```sh
 uv run python3 -m scl_outage.neighborhoods.tool coverage
 ```
+
+# Known Issues
+
+Sometimes the region data for an outage seems corrupt. For example,
+the first outage in `sample_events/events-weird-regions.json` is clearly
+in Rainier Valley but the region data includes a tiny speck in Capitol Hill.
+So the map ends up being huge.
