@@ -119,7 +119,7 @@ def parse_pse_events(raw: str) -> list[Event]:
                 "hasM": False,
             }
         events.append(event)
-    return events
+    return sorted(events, key=lambda e: e["numPeople"], reverse=True)
 
 
 @dataclass(frozen=True)
