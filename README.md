@@ -28,6 +28,24 @@ Puget Sound Energy, not Seattle City Light. `/pse/` shows PSE outages from
 PSE often has thousands of outages, so both pages take an `area` filter that
 matches the neighborhood or city, such as `/pse/?area=Bellevue`.
 
+# Use With AI Assistants (MCP)
+
+The app is also an [MCP](https://modelcontextprotocol.io) server, at `/mcp`. It lets an
+assistant answer questions like "is the power out at my house?" or "when will Ballard be
+back up?" from the same data as the web pages. It is read-only and needs no login.
+
+To add it to Claude Code, for example:
+
+```sh
+claude mcp add --transport http scl-outage http://localhost:9000/mcp
+```
+
+It has three tools:
+
+- `summarize_outages`: totals and the most affected areas for both utilities
+- `list_outages`: one utility's outages, largest first, with an optional `area` filter
+- `check_location`: whether a latitude and longitude is inside or near an outage
+
 # Local Development
 
 ```sh

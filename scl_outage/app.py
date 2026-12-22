@@ -396,12 +396,12 @@ def get_neighborhood_for_event(
     return event["city"]
 
 
-def filter_by_area(events: List[Event]) -> List[Event]:
+def filter_by_area(events: List[Event], area: str) -> List[Event]:
     """
-    keeps events whose neighborhood or city contains the "area" query param,
+    keeps events whose neighborhood or city contains the given text,
     so PSE's long list can be narrowed to one town, e.g. ?area=Bellevue
     """
-    area = request.args.get("area", "").strip().lower()
+    area = area.strip().lower()
     if not area:
         return events
     return [
@@ -415,7 +415,8 @@ def filter_by_area(events: List[Event]) -> List[Event]:
 @app.route("/<any(pse):utility_key>/")
 async def index(utility_key: str) -> Response:
     extended_events = await get_events_extended(utility_key)
-    events = filter_by_area(extended_events.events)
+    area = request.args.get("area", "").strip()
+    events = filter_by_area(extended_events.events, area)
 
     now = get_now()
 
@@ -426,7 +427,7 @@ async def index(utility_key: str) -> Response:
         "ts": int(now.timestamp()),
         "events_file_expiration": EVENTS_FILE_EXPIRATION,
         "events": events,
-        "area": request.args.get("area", "").strip(),
+        "area": area,
         "has_any_polygons": any(has_polygons(e) for e in events),
         "events_date": timestamp_to_datetime(
             extended_events.events_timestamp, input_type="seconds"
@@ -465,7 +466,8 @@ async def _send_events_map(events: List[Event]) -> Response:
 @app.route("/<any(pse):utility_key>/events_map/all")
 async def events_map_all(utility_key: str) -> Response:
     extended_events = await get_events_extended(utility_key)
-    return await _send_events_map(filter_by_area(extended_events.events))
+    area = request.args.get("area", "")
+    return await _send_events_map(filter_by_area(extended_events.events, area))
 
 
 @app.route("/events_map/<event_ids_str>", defaults={"utility_key": "scl"})
