@@ -20,6 +20,14 @@ docker run -d --restart always -p 127.0.0.1:9000:8000 -v scl_outage_maps:/opt/sc
 
 Load http://localhost:9000
 
+# Puget Sound Energy
+
+Bellevue, Mercer Island, and most of the rest of Puget Sound get power from
+Puget Sound Energy, not Seattle City Light. `/pse/` shows PSE outages from
+[their outage map](https://www.pse.com/en/outage/outage-map) in the same format.
+PSE often has thousands of outages, so both pages take an `area` filter that
+matches the neighborhood or city, such as `/pse/?area=Bellevue`.
+
 # Local Development
 
 ```sh
@@ -28,6 +36,7 @@ DEV=1 uv run uvicorn --reload scl_outage:app
 # use a sample events file instead of loading live data from SCL.
 # files in sample_events are actual responses from the their API
 DEV=1 EVENTS_PATH=sample_events/events-multiple-areas.json uv run uvicorn --reload scl_outage:app
+DEV=1 PSE_EVENTS_PATH=sample_events/pse-events.json uv run uvicorn --reload scl_outage:app
 
 # run tests
 uv run --dev pytest

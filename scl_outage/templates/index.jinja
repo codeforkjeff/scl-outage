@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Seattle City Light Outages</title>
+  <title>{{ utility.name }} Outages</title>
   <style>
     :root {
       --bg-color: #f8fafc;
@@ -90,6 +90,30 @@
       color: var(--accent-color);
       text-decoration: underline;
       text-underline-offset: 2px;
+    }
+
+    .area-filter {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+      font-size: 0.9rem;
+    }
+
+    .area-filter input,
+    .area-filter button {
+      font-family: inherit;
+      font-size: 0.85rem;
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius);
+      padding: 0.35rem 0.65rem;
+      background-color: var(--card-bg);
+      color: var(--text-main);
+    }
+
+    .area-filter a {
+      color: var(--accent-color);
     }
 
     .no-events {
@@ -722,9 +746,16 @@
 <body>
   <div class="container">
     <header class="page-header">
-      <h1>Seattle City Light Outages</h1>
+      <h1>{{ utility.name }} Outages</h1>
       <p class="subtitle">This is an unofficial, very low bandwidth version of
-        <a href="https://www.seattle.gov/city-light/outages">this page</a>.
+        <a href="{{ utility.official_url }}">this page</a>.
+      </p>
+      <p class="subtitle">
+        {% if utility_key == "pse" %}
+        In Seattle? See <a href="../">Seattle City Light outages</a>.
+        {% else %}
+        On the Eastside or elsewhere in Puget Sound (Bellevue, Mercer Island, etc.)? See <a href="pse/">Puget Sound Energy outages</a>.
+        {% endif %}
       </p>
 
       <p>
@@ -732,6 +763,15 @@
         Data is refreshed every {{ events_file_expiration }} seconds, last checked at
         {{ pretty_datetime(events_date, False) }}.
       </p>
+
+      <form class="area-filter" method="get" action="">
+        <label for="area-input" class="sort-label">Filter by area</label>
+        <input id="area-input" name="area" type="search" value="{{ area }}" placeholder="{{ 'e.g. Bellevue' if utility_key == 'pse' else 'e.g. Ballard' }}">
+        <button type="submit">Filter</button>
+        {% if area %}
+        <span>Showing {{ events|length }} outages matching "{{ area }}". <a href="./">Show all</a></span>
+        {% endif %}
+      </form>
     </header>
 
     {% if events|length > 0 %}
@@ -739,7 +779,7 @@
       <div class="all-map-section">
         {% if has_any_polygons %}
         <a
-          href="events_map/all?ts={{ ts }}"
+          href="events_map/all?ts={{ ts }}{% if area %}&area={{ area|urlencode }}{% endif %}"
           class="map-link all-map-link"
           id="map-link-all"
           role="button"
@@ -756,7 +796,7 @@
               <span class="loader-text">Loading map...</span>
             </div>
             <img
-              src="events_map/all?ts={{ ts }}"
+              src="events_map/all?ts={{ ts }}{% if area %}&area={{ area|urlencode }}{% endif %}"
               class="is-loading"
               loading="lazy"
               alt="Map of all affected outage areas"
@@ -797,7 +837,7 @@
         </select>
       </div>
       <div class="table-container">
-        <table class="events-table" aria-label="Seattle City Light Outage Events">
+        <table class="events-table" aria-label="{{ utility.name }} Outage Events">
           <thead>
             <tr>
               <th scope="col" class="col-neighborhood sortable" data-col-index="0" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(0, event)" onkeydown="handleHeaderSort(0, event)">Neighborhood<span class="sort-icon" aria-hidden="true">&#9650;</span></th>

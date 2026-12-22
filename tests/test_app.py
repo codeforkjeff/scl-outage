@@ -1,4 +1,5 @@
 import copy
+import datetime
 import importlib
 import json
 from pathlib import Path
@@ -260,3 +261,59 @@ async def test_index_mixed_polygon_and_no_polygon_events(monkeypatch):
         assert f'id="map-row-{e["identifier"]}"' not in body
         assert f'id="map-link-{e["identifier"]}"' in body
     assert body.count('aria-disabled="true"') == 2
+
+
+def test_parse_pse_events():
+    raw = (SAMPLE_EVENTS_DIR / "pse-events.json").read_text(encoding="utf-8")
+    events = {e["identifier"]: e for e in app_module.parse_pse_events(raw)}
+
+    mercer = events["1135527702"]
+    assert mercer["city"] == "Mercer Island"
+    assert mercer["numPeople"] == 784
+    assert mercer["title"] == "Outage"
+    assert mercer["etrTime"] == "To Be Determined"
+    assert isinstance(mercer["startTime"], int)
+    # rings are [lon, lat], like SCL events
+    lon, lat = mercer["polygons"]["rings"][0][0]
+    assert -123 < lon < -122 and 47 < lat < 48
+
+    assert events["1135518185"]["title"] == "Planned Outage"
+
+
+def test_parse_pse_datetime_picks_year_closest_to_now(monkeypatch):
+    def at(*args):
+        return datetime.datetime(*args, tzinfo=app_module.TIMEZONE)
+
+    def parsed(s):
+        return app_module.timestamp_to_datetime(app_module.parse_pse_datetime(s))
+
+    monkeypatch.setattr(app_module, "get_now", lambda: at(2027, 1, 1, 0, 30))
+    assert parsed("12/31 11:00 PM") == at(2026, 12, 31, 23, 0)
+
+    monkeypatch.setattr(app_module, "get_now", lambda: at(2026, 12, 31, 22, 0))
+    assert parsed("01/01 02:00 AM") == at(2027, 1, 1, 2, 0)
+    assert parsed("12/20 07:01 PM") == at(2026, 12, 20, 19, 1)
+
+    assert app_module.parse_pse_datetime("To Be Determined") is None
+
+
+async def test_pse_index(monkeypatch):
+    monkeypatch.setenv("PSE_EVENTS_PATH", str(SAMPLE_EVENTS_DIR / "pse-events.json"))
+
+    client = app.test_client()
+    response = await client.get("/pse/")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    assert "<h1>Puget Sound Energy Outages</h1>" in body
+    assert 'id="row-1135527702"' in body
+    assert ">Mercer Island<" in body
+    assert ">Bellevue<" in body
+    assert "To Be Determined" in body
+    assert 'href="events_map/1135527702?ts=' in body
+
+    response = await client.get("/pse/?area=mercer")
+    body = await response.get_data(as_text=True)
+    assert 'id="row-1135527702"' in body
+    assert 'id="row-1135527768"' not in body  # Bellevue
+    assert 'href="events_map/all?ts=' in body and "&area=mercer" in body
