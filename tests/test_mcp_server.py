@@ -97,7 +97,7 @@ async def test_estimate_has_passed(use_samples, monkeypatch, estimate, has_passe
     use_samples()
     now = datetime.datetime(2026, 12, 21, 17, 0, tzinfo=app_module.TIMEZONE)
     monkeypatch.setattr(mcp_server, "get_now", lambda: now)
-    extended = await app_module.get_events_extended("scl")
+    extended = await app_module.get_events_extended(app_module.UTILITIES["scl"])
     extended.events[0]["etrTime"] = estimate
 
     data = (await call("list_outages", utility="scl", limit=100)).structured_content
@@ -159,7 +159,7 @@ async def test_one_feed_down(use_samples, monkeypatch):
     original = mcp_server.get_events_extended
 
     async def pse_down(utility):
-        if utility == "pse":
+        if utility is app_module.UTILITIES["pse"]:
             raise httpx.ConnectError("down")
         return await original(utility)
 

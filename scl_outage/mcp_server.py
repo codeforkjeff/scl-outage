@@ -200,7 +200,7 @@ def distance_miles(event: Event, lat: float, lon: float) -> float:
 async def load(utility: UtilityKey) -> ExtendedEvents | None:
     """returns None if the utility's feed is down or unreadable"""
     try:
-        return await get_events_extended(utility)
+        return await get_events_extended(UTILITIES[utility])
     except httpx.HTTPError, KeyError, ValueError:
         return None
 
