@@ -398,9 +398,7 @@ def circle_ring(
     """Return a closed [lon, lat] ring approximating a circle around (lat, lon)."""
     radius_miles = (diameter_feet / 2.0) / FEET_PER_MILE
     d_lat = radius_miles / MILES_PER_DEG_LAT
-    d_lon = radius_miles / (
-        MILES_PER_DEG_LAT * max(math.cos(math.radians(lat)), 1e-6)
-    )
+    d_lon = radius_miles / (MILES_PER_DEG_LAT * max(math.cos(math.radians(lat)), 1e-6))
     ring: Ring = []
     for i in range(num_points):
         angle = 2.0 * math.pi * i / num_points

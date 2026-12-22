@@ -2,6 +2,7 @@
 CLI for working with neighborhood data: namely, converting to geojson files
 from various original data sources, and sanity checking coordinates
 """
+
 import argparse
 import asyncio
 from itertools import chain
@@ -147,7 +148,7 @@ async def async_main() -> None:
         if not args.coordinates:
             parser.error("Specify -c and provide lat,lng")
 
-        (lat, lng) = [float(c) for c in args.coordinates.split(",")]
+        lat, lng = [float(c) for c in args.coordinates.split(",")]
 
         if args.indexes:
             index = create_neighborhood_index(get_data_sources())

@@ -4,7 +4,6 @@ from typing import List
 
 from .base import DataSource, NeighborhoodIndex
 
-
 prefix = ".".join(__name__.split(".")[0:-1])
 
 modules = [

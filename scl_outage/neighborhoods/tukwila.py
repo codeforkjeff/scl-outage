@@ -7,7 +7,6 @@ from .base import (
     Neighborhood,
 )
 
-
 GEOJSON_PATH = Path(__file__).resolve().parent / "tukwila.geojson"
 
 

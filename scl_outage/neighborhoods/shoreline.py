@@ -8,7 +8,6 @@ from .base import (
     Neighborhood,
 )
 
-
 GDB_PATH = Path(__file__).resolve().parent / "land.gdb.zip"
 GEOJSON_PATH = Path(__file__).resolve().parent / "shoreline.geojson"
 LAYER = "Neighborhood"

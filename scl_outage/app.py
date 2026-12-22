@@ -41,7 +41,6 @@ from .maps import (
 from .neighborhoods.all import get_neighborhood_index
 from .neighborhoods.base import Match
 
-
 TIMEZONE = ZoneInfo("America/Los_Angeles")
 
 EVENTS_FILE_EXPIRATION = 120
