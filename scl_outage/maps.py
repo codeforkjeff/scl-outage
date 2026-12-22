@@ -77,6 +77,9 @@ OUTLINE_RGBA = (160, 10, 10, 255)
 OUTLINE_W = 2
 
 MILES_PER_DEG_LAT = 69.0
+FEET_PER_MILE = 5280.0
+FALLBACK_CIRCLE_DIAMETER_FEET = 100.0
+FALLBACK_CIRCLE_POINTS = 32
 
 log = logging.getLogger(__name__)
 
@@ -386,12 +389,43 @@ def mpl_render(
     return Image.open(buf).convert("RGB")
 
 
+def circle_ring(
+    lat: float,
+    lon: float,
+    diameter_feet: float = FALLBACK_CIRCLE_DIAMETER_FEET,
+    num_points: int = FALLBACK_CIRCLE_POINTS,
+) -> Ring:
+    """Return a closed [lon, lat] ring approximating a circle around (lat, lon)."""
+    radius_miles = (diameter_feet / 2.0) / FEET_PER_MILE
+    d_lat = radius_miles / MILES_PER_DEG_LAT
+    d_lon = radius_miles / (
+        MILES_PER_DEG_LAT * max(math.cos(math.radians(lat)), 1e-6)
+    )
+    ring: Ring = []
+    for i in range(num_points):
+        angle = 2.0 * math.pi * i / num_points
+        ring.append([lon + d_lon * math.cos(angle), lat + d_lat * math.sin(angle)])
+    ring.append(ring[0])
+    return ring
+
+
 def get_rings(events: Iterable[Event]) -> Rings:
+    """
+    Returns ring data for all the passsed-in Events; if the "polygons" key
+    is missing, fill in the data with a circle at the specific coordinate
+    of the Event
+    """
     rings: Rings = []
     for event in events:
-        poly_obj = event.get("polygons")
-        if poly_obj:
-            rings.extend(poly_obj.get("rings", []))
+        if "polygons" not in event:
+            lat = event.get("latitude")
+            lon = event.get("longitude")
+            if lat is not None and lon is not None:
+                rings.append(circle_ring(float(lat), float(lon)))
+        else:
+            poly_obj = event.get("polygons")
+            if poly_obj:
+                rings.extend(poly_obj.get("rings", []))
     return rings
 
 

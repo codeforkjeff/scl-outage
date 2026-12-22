@@ -435,6 +435,7 @@ async def index(utility_key: str) -> Response:
         "events": events,
         "area": request.args.get("area", "").strip(),
         "has_any_polygons": any(has_polygons(e) for e in events),
+        "has_missing_polygons": any("polygons" not in e for e in events),
         "events_date": timestamp_to_datetime(
             extended_events.events_timestamp, input_type="seconds"
         ),

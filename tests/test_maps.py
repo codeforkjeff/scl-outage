@@ -1,16 +1,24 @@
 import io
+import math
 from pathlib import Path
 import pytest
 from PIL import Image
 
 from scl_outage.maps import (
+    FALLBACK_CIRCLE_DIAMETER_FEET,
+    FALLBACK_CIRCLE_POINTS,
+    FEET_PER_MILE,
+    MILES_PER_DEG_LAT,
     TARGET_WIDTH_PX,
     TILE_SIZE,
     check_network,
     choose_zoom,
     fetch_tile,
+    generate_map,
     generate_map_from_rings,
     get_geojson_rings,
+    get_min_max,
+    get_rings,
     pad_bbox,
 )
 
@@ -130,4 +138,87 @@ async def test_fetch_tile_cached(tmp_path, monkeypatch):
     loaded_img = await maps_mod.fetch_tile(10, 100, 200)
     assert loaded_img is not None
     assert loaded_img.size == (256, 256)
+
+
+def test_get_rings_fallback_circle_when_no_polygons_key():
+    lat, lon = 47.6295, -122.30902
+    event = {
+        "id": 1,
+        "identifier": "229058",
+        "title": "Outage",
+        "numPeople": 10,
+        "cause": "Investigating",
+        "latitude": lat,
+        "longitude": lon,
+        "city": "North Seattle",
+        "state": "WA",
+        "startTime": 1797820020000,
+        "lastUpdatedTime": 1797865456000,
+    }
+
+    rings = get_rings([event])
+    assert len(rings) == 1
+    ring = rings[0]
+    assert len(ring) == FALLBACK_CIRCLE_POINTS + 1
+    assert ring[0] == ring[-1]
+
+    lat_min, lat_max, lon_min, lon_max = get_min_max(rings)
+    assert (lat_min + lat_max) / 2 == pytest.approx(lat)
+    assert (lon_min + lon_max) / 2 == pytest.approx(lon)
+
+    ns_feet = (lat_max - lat_min) * MILES_PER_DEG_LAT * FEET_PER_MILE
+    ew_feet = (
+        (lon_max - lon_min)
+        * MILES_PER_DEG_LAT
+        * math.cos(math.radians(lat))
+        * FEET_PER_MILE
+    )
+    assert ns_feet == pytest.approx(FALLBACK_CIRCLE_DIAMETER_FEET, rel=1e-3)
+    assert ew_feet == pytest.approx(FALLBACK_CIRCLE_DIAMETER_FEET, rel=1e-3)
+
+    # Every vertex should be ~50 feet from the event coordinate
+    expected_radius_ft = FALLBACK_CIRCLE_DIAMETER_FEET / 2.0
+    cos_lat = math.cos(math.radians(lat))
+    for pt_lon, pt_lat in ring:
+        dy_ft = (pt_lat - lat) * MILES_PER_DEG_LAT * FEET_PER_MILE
+        dx_ft = (pt_lon - lon) * MILES_PER_DEG_LAT * cos_lat * FEET_PER_MILE
+        assert math.hypot(dx_ft, dy_ft) == pytest.approx(expected_radius_ft, rel=1e-3)
+
+
+def test_get_rings_preserves_existing_polygons_and_handles_missing_coords():
+    existing_ring = [[-122.3, 47.6], [-122.3, 47.7], [-122.2, 47.7], [-122.3, 47.6]]
+    with_polygons = {
+        "latitude": 47.65,
+        "longitude": -122.25,
+        "polygons": {"rings": [existing_ring]},
+    }
+    assert get_rings([with_polygons]) == [existing_ring]
+
+    # When polygons key is explicitly present but empty/None, do not synthesize a circle
+    assert get_rings([{"latitude": 47.65, "longitude": -122.25, "polygons": None}]) == []
+    assert (
+        get_rings([{"latitude": 47.65, "longitude": -122.25, "polygons": {"rings": []}}])
+        == []
+    )
+
+    # Missing polygons and missing coordinates returns empty rings
+    assert get_rings([{"identifier": "1"}]) == []
+
+
+@pytest.mark.asyncio
+async def test_generate_map_from_event_without_polygons_offline(tmp_path):
+    out_path = tmp_path / "fallback_circle.gif"
+    event = {
+        "identifier": "229058",
+        "title": "Outage",
+        "numPeople": 10,
+        "latitude": 47.6295,
+        "longitude": -122.30902,
+        "city": "North Seattle",
+        "state": "WA",
+    }
+    result = await generate_map([event], out_path, None, 0.25, use_osm=False)
+    assert result == out_path
+    assert out_path.exists()
+    assert out_path.stat().st_size > 0
 

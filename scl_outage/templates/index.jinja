@@ -17,6 +17,9 @@
       --badge-bg: #fef2f2;
       --badge-color: #b91c1c;
       --badge-border: #fecaca;
+      --notice-bg: #fffbeb;
+      --notice-color: #92400e;
+      --notice-border: #fde68a;
       --tag-bg: #f1f5f9;
       --tag-color: #475569;
       --btn-bg: #ffffff;
@@ -40,6 +43,9 @@
         --badge-bg: #450a0a;
         --badge-color: #fca5a5;
         --badge-border: #7f1d1d;
+        --notice-bg: #451a03;
+        --notice-color: #fde68a;
+        --notice-border: #92400e;
         --tag-bg: #334155;
         --tag-color: #cbd5e1;
         --btn-bg: #1e293b;
@@ -123,6 +129,16 @@
 
     .events-list {
       margin-top: 1rem;
+    }
+
+    .missing-polygons-notice {
+      margin: 0 0 1rem 0;
+      padding: 0.75rem 1rem;
+      background-color: var(--notice-bg);
+      color: var(--notice-color);
+      border: 1px solid var(--notice-border);
+      border-radius: var(--radius);
+      font-size: 0.9rem;
     }
 
     .all-map-section {
@@ -776,6 +792,11 @@
 
     {% if events|length > 0 %}
     <main class="events-list">
+      {% if has_missing_polygons %}
+      <p class="missing-polygons-notice" role="status">
+        <strong>Note:</strong> {{ utility.name }} is not currently providing data about the affected area for one or more outages. Maps will show a small circle at the approximate location instead.
+      </p>
+      {% endif %}
       <div class="all-map-section">
         {% if has_any_polygons %}
         <a
