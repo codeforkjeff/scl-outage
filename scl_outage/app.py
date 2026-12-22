@@ -131,6 +131,7 @@ class Utility:
     # env var that points at a local events file, for development
     events_path_env: str
     parse: Callable[[str], list[Event]]
+    get_neighborhood_for_event: Callable[[Event]]
 
 
 UTILITIES = {
@@ -141,6 +142,7 @@ UTILITIES = {
         events_path="events.json",
         events_path_env="EVENTS_PATH",
         parse=json.loads,
+        get_neighborhood_for_event=lambda event: get_neighborhood_for_event(event),
     ),
     "pse": Utility(
         name="Puget Sound Energy",
@@ -149,12 +151,13 @@ UTILITIES = {
         events_path="events-pse.json",
         events_path_env="PSE_EVENTS_PATH",
         parse=parse_pse_events,
+        get_neighborhood_for_event=lambda event: event["city"],
     ),
 }
 
 events_locks = {
-    key: AsyncFileLock(utility.events_path + ".lock")
-    for key, utility in UTILITIES.items()
+    utility: AsyncFileLock(utility.events_path + ".lock")
+    for utility in UTILITIES.values()
 }
 
 day_suffixes = defaultdict(lambda: "th", {1: "st", 2: "nd", 3: "rd"})
@@ -224,8 +227,7 @@ def get_now() -> datetime.datetime:
     return datetime.datetime.now(tz=TIMEZONE)
 
 
-async def get_events(utility_key: str = "scl") -> tuple[list[Event], float]:
-    utility = UTILITIES[utility_key]
+async def get_events(utility: Utility = UTILITIES["scl"]) -> tuple[list[Event], float]:
     events_path = utility.events_path
     raw = None
     events_timestamp: float = 0
@@ -238,7 +240,11 @@ async def get_events(utility_key: str = "scl") -> tuple[list[Event], float]:
         if await aiofiles.os.path.exists(events_path):
             stat = await aiofiles.os.stat(events_path)
             events_timestamp = stat.st_mtime
-        async with events_locks[utility_key]:
+        lock = events_locks.get(utility)
+        if lock is None:
+            lock = AsyncFileLock(events_path + ".lock")
+            events_locks[utility] = lock
+        async with lock:
             if await aiofiles.os.path.exists(events_path):
                 stat = await aiofiles.os.stat(events_path)
                 events_timestamp = stat.st_mtime
@@ -275,14 +281,14 @@ class ExtendedEvents:
     total_people_affected: int
 
 
-@cached_async(
-    cache=TTLCache(maxsize=len(UTILITIES), ttl=MAINPAGE_CACHED_EXPIRATION)
-)
-async def get_events_extended(utility_key: str = "scl") -> ExtendedEvents:
+@cached_async(cache=TTLCache(maxsize=len(UTILITIES), ttl=MAINPAGE_CACHED_EXPIRATION))
+async def get_events_extended(
+    utility: Utility = UTILITIES["scl"],
+) -> ExtendedEvents:
     """
     extends the results of get_events() with additional info
     """
-    events_data, events_timestamp = await get_events(utility_key)
+    events_data, events_timestamp = await get_events(utility)
     events = copy.deepcopy(events_data)
 
     total_outage_count = 0
@@ -301,7 +307,7 @@ async def get_events_extended(utility_key: str = "scl") -> ExtendedEvents:
             )
         e["status"] = e.get("status", "Unknown")
 
-        e["neighborhood"] = get_neighborhood_for_event(e)
+        e["neighborhood"] = utility.get_neighborhood_for_event(e)
 
         total_outage_count += 1
         total_people_affected += e["numPeople"]
@@ -414,13 +420,14 @@ def filter_by_area(events: List[Event]) -> List[Event]:
 @app.route("/", defaults={"utility_key": "scl"})
 @app.route("/<any(pse):utility_key>/")
 async def index(utility_key: str) -> Response:
-    extended_events = await get_events_extended(utility_key)
+    utility = UTILITIES[utility_key]
+    extended_events = await get_events_extended(utility)
     events = filter_by_area(extended_events.events)
 
     now = get_now()
 
     template_data = {
-        "utility": UTILITIES[utility_key],
+        "utility": utility,
         "utility_key": utility_key,
         "now": now,
         "ts": int(now.timestamp()),
@@ -464,14 +471,14 @@ async def _send_events_map(events: List[Event]) -> Response:
 @app.route("/events_map/all", defaults={"utility_key": "scl"})
 @app.route("/<any(pse):utility_key>/events_map/all")
 async def events_map_all(utility_key: str) -> Response:
-    extended_events = await get_events_extended(utility_key)
+    extended_events = await get_events_extended(UTILITIES[utility_key])
     return await _send_events_map(filter_by_area(extended_events.events))
 
 
 @app.route("/events_map/<event_ids_str>", defaults={"utility_key": "scl"})
 @app.route("/<any(pse):utility_key>/events_map/<event_ids_str>")
 async def events_map(event_ids_str: str, utility_key: str) -> Response:
-    extended_events = await get_events_extended(utility_key)
+    extended_events = await get_events_extended(UTILITIES[utility_key])
     events = extended_events.events
 
     try:
