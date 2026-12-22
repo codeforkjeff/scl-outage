@@ -317,3 +317,32 @@ async def test_pse_index(monkeypatch):
     assert 'id="row-1135527702"' in body
     assert 'id="row-1135527768"' not in body  # Bellevue
     assert 'href="events_map/all?ts=' in body and "&area=mercer" in body
+
+
+async def test_index_escapes_html(monkeypatch):
+    script = "<script>alert(1)</script>"
+    events = _prepare_events(
+        json.loads(
+            (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(
+                encoding="utf-8"
+            )
+        )[:1]
+    )
+    events[0]["neighborhood"] = script
+    extended = ExtendedEvents(
+        events=events,
+        events_timestamp=1797888734.0,
+        total_outage_count=1,
+        total_people_affected=1,
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=extended)
+    )
+
+    client = app.test_client()
+    # from the feed, and from the area filter
+    for query in ({}, {"area": f'">{script}'}):
+        response = await client.get("/", query_string=query)
+        body = await response.get_data(as_text=True)
+        assert script not in body
+        assert "&lt;script&gt;" in body
