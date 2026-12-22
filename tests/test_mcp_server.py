@@ -1,3 +1,4 @@
+import datetime
 import importlib
 import json
 from pathlib import Path
@@ -81,6 +82,28 @@ async def test_list_outages_filters_by_area(use_samples):
     assert all(
         "redmond" in (o["city"] + o["neighborhood"]).lower() for o in data["outages"]
     )
+
+
+@pytest.mark.parametrize(
+    "estimate, has_passed",
+    [
+        (datetime.datetime(2026, 12, 21, 8, 0, tzinfo=app_module.TIMEZONE), True),
+        (datetime.datetime(2026, 12, 21, 20, 0, tzinfo=app_module.TIMEZONE), False),
+        ("To Be Determined", False),
+        ("Unknown", False),
+    ],
+)
+async def test_estimate_has_passed(use_samples, monkeypatch, estimate, has_passed):
+    use_samples()
+    now = datetime.datetime(2026, 12, 21, 17, 0, tzinfo=app_module.TIMEZONE)
+    monkeypatch.setattr(mcp_server, "get_now", lambda: now)
+    extended = await app_module.get_events_extended("scl")
+    extended.events[0]["etrTime"] = estimate
+
+    data = (await call("list_outages", utility="scl", limit=100)).structured_content
+    outages = {o["id"]: o for o in data["outages"]}
+    outage = outages[extended.events[0]["identifier"]]
+    assert outage["estimate_has_passed"] is has_passed
 
 
 async def test_summarize_outages_covers_both_utilities(use_samples):

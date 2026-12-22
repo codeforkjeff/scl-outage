@@ -23,6 +23,7 @@ from .app import (
     ExtendedEvents,
     filter_by_area,
     get_events_extended,
+    get_now,
     timestamp_to_datetime,
     UTILITIES,
 )
@@ -42,7 +43,9 @@ server = MCPServer(
         "Tukwila, Burien and nearby) and Puget Sound Energy (pse: Bellevue, "
         "Mercer Island, Redmond and most of the rest of Puget Sound). This is an "
         "unofficial copy of the utilities' outage maps. When you answer, say how "
-        "old the data is (as_of) and treat restoration times as estimates. An "
+        "old the data is (as_of) and treat restoration times as estimates. If "
+        "estimate_has_passed is true, say the estimate is out of date instead of "
+        "giving it as the expected time. An "
         "outage that is not listed may simply not be reported yet. This server "
         "cannot report outages; send people to the official_url for that. For "
         "downed power lines, tell people to stay away and call 911."
@@ -65,6 +68,8 @@ class Outage:
     started: str
     last_updated: str
     estimated_restoration: str
+    # True when the estimate is a time that is already past, so it is out of date
+    estimate_has_passed: bool
 
 
 @dataclass
@@ -132,6 +137,7 @@ def format_time(value: Any) -> str:
 
 
 def to_outage(utility: UtilityKey, event: Event) -> Outage:
+    estimate = event["etrTime"]
     return Outage(
         utility=utility,
         id=event["identifier"],
@@ -142,7 +148,9 @@ def to_outage(utility: UtilityKey, event: Event) -> Outage:
         cause=event["cause"],
         started=format_time(event["startTime"]),
         last_updated=format_time(event["lastUpdatedTime"]),
-        estimated_restoration=format_time(event["etrTime"]),
+        estimated_restoration=format_time(estimate),
+        estimate_has_passed=isinstance(estimate, datetime.datetime)
+        and estimate < get_now(),
     )
 
 
