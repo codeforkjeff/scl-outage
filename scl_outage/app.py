@@ -50,7 +50,13 @@ MAINPAGE_CACHED_EXPIRATION = 60
 
 app = Quart(__name__)
 # Quart only escapes templates named .html, .xml and the like, not .jinja
-app.jinja_options = {"autoescape": True}
+app.jinja_options.update(
+    {
+        "autoescape": True,
+        "trim_blocks": True,
+        "lstrip_blocks": True,
+    }
+)
 
 log = logging.getLogger(__name__)
 
