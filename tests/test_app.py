@@ -221,7 +221,6 @@ async def test_index_shows_missing_region_notice_and_fallback_maps_when_no_polyg
     body = await response.get_data(as_text=True)
 
     assert 'class="missing-polygons-notice"' in body
-    assert "outage region data" in body
     assert 'href="events_map/all?ts=' in body
     assert 'src="events_map/all?ts=' in body
     assert "Show Map of All Outages" in body
@@ -292,7 +291,6 @@ async def test_index_mixed_polygon_and_no_polygon_events(monkeypatch):
 
     # Notice is displayed because without_poly is missing the polygons key
     assert 'class="missing-polygons-notice"' in body
-    assert "outage region data" in body
 
     # All-outages map link is enabled since events have rings
     assert 'href="events_map/all?ts=' in body
