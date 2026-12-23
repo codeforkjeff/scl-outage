@@ -179,6 +179,11 @@ async def check_network() -> bool:
 
 
 def map_filename(events: List[Event]) -> str:
+    """
+    Returns a filename for a map showing the passed-in events.
+    Filename is keyed to the Event's coverage area, so if that changes,
+    the filename will also change.
+    """
     events_sorted = sorted(events, key=lambda e: int(e["identifier"]))
     event_ids = [int(e["identifier"]) for e in events_sorted]
     event_ids_str = "_".join([str(event_id) for event_id in event_ids])
