@@ -1,15 +1,17 @@
 
-# Seattle City Light Outages
+# Seattle City Light and Puget Sound Energy Outages
 
 See it here: https://scl.codefork.com
 
-This is an unofficial, very low bandwidth version of [this page](https://www.seattle.gov/city-light/outages).
+And here, for PSE: https://scl.codefork.com/pse/
+
+This is an unofficial, very low bandwidth version of the official outage pages for [Seattle City Light](https://www.seattle.gov/city-light/outages) and [Puget Sound Energy](https://www.pse.com/en/outage/outage-map).
 
 I made this so I can view outage information quickly on my phone, which has
 bad reception when my home internet is down. The Seattle City Light page makes
 over 300 requests and fetches over 5 MB (compressed) of assets. This app renders
-a simple text list of outages that's ~20 KB and static map images that average
-~500 KB.
+a simple text list of outages that's under 100 KB (compressed) even during storms,
+and static map images that average ~500 KB.
 
 # How to Run
 
@@ -19,14 +21,6 @@ docker run -d --restart always -p 127.0.0.1:9000:8000 -v scl_outage_maps:/opt/sc
 ```
 
 Load http://localhost:9000
-
-# Puget Sound Energy
-
-Bellevue, Mercer Island, and most of the rest of Puget Sound get power from
-Puget Sound Energy, not Seattle City Light. `/pse/` shows PSE outages from
-[their outage map](https://www.pse.com/en/outage/outage-map) in the same format.
-PSE often has thousands of outages, so both pages take an `area` filter that
-matches the neighborhood or city, such as `/pse/?area=Bellevue`.
 
 # Local Development
 
