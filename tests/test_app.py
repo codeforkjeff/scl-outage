@@ -311,7 +311,8 @@ def test_parse_pse_events():
     raw = (SAMPLE_EVENTS_DIR / "pse-events.json").read_text(encoding="utf-8")
     events = {e["identifier"]: e for e in app_module.parse_pse_events(raw)}
 
-    mercer = events["1135527702"]
+    print(events)
+    mercer = events["INC1135527702"]
     assert mercer["city"] == "Mercer Island"
     assert mercer["numPeople"] == 784
     assert mercer["title"] == "Outage"
@@ -321,7 +322,7 @@ def test_parse_pse_events():
     lon, lat = mercer["polygons"]["rings"][0][0]
     assert -123 < lon < -122 and 47 < lat < 48
 
-    assert events["1135518185"]["title"] == "Planned Outage"
+    assert events["INC1135518185"]["title"] == "Planned Outage"
 
 
 def test_parse_pse_datetime_picks_year_closest_to_now(monkeypatch):
@@ -350,14 +351,14 @@ async def test_pse_index(monkeypatch):
     body = await response.get_data(as_text=True)
 
     assert "<h1>Puget Sound Energy Outages</h1>" in body
-    assert 'id="row-1135527702"' in body
+    assert 'id="row-INC1135527702"' in body
     assert ">Mercer Island<" in body
     assert ">Bellevue<" in body
     assert "To Be Determined" in body
-    assert 'href="events_map/1135527702?ts=' in body
+    assert 'href="events_map/INC1135527702?ts=' in body
 
     response = await client.get("/pse/?area=mercer")
     body = await response.get_data(as_text=True)
-    assert 'id="row-1135527702"' in body
-    assert 'id="row-1135527768"' not in body  # Bellevue
+    assert 'id="row-INC1135527702"' in body
+    assert 'id="row-INC1135527768"' not in body  # Bellevue
     assert 'href="events_map/all?ts=' in body and "&area=mercer" in body

@@ -95,8 +95,7 @@ def parse_pse_events(raw: str) -> list[Event]:
             "numPeople": int(attrs.get("Customers impacted") or 0),
             "status": attrs.get("Status") or "Unknown",
             "cause": attrs.get("Cause") or "Unknown",
-            # the app uses numeric identifiers in map URLs, so drop the "INC" prefix
-            "identifier": re.sub(r"\D", "", attrs.get("Outage ID") or poi["Id"]),
+            "identifier": attrs.get("Outage ID") or poi["Id"],
             "latitude": float(poi["Latitude"]),
             "longitude": float(poi["Longitude"]),
             "city": poi.get("Title") or "Unknown",
@@ -482,18 +481,16 @@ async def events_map(event_ids_str: str, utility_key: str) -> Response:
     events = extended_events.events
 
     try:
-        event_ids = sorted([int(e_id.strip()) for e_id in event_ids_str.split(",")])
+        event_ids = sorted([e_id.strip() for e_id in event_ids_str.split(",")])
     except ValueError:
         abort(400, description=f"Invalid event ids: {event_ids_str}")
 
     # note we use 'identifier' which is the publicly visible ID on the frontend,
     # and not the 'id' field
-    filtered_events = [e for e in events if int(e["identifier"]) in event_ids]
+    filtered_events = [e for e in events if e["identifier"] in event_ids]
 
     if len(filtered_events) != len(event_ids):
-        non_existent = set(event_ids) - set(
-            [int(e["identifier"]) for e in filtered_events]
-        )
+        non_existent = set(event_ids) - set([e["identifier"] for e in filtered_events])
         abort(404, description=f"Non existent event ids: {non_existent}")
 
     return await _send_events_map(filtered_events)

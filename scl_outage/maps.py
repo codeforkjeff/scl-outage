@@ -184,9 +184,9 @@ def map_filename(events: List[Event]) -> str:
     Filename is keyed to the Event's coverage area, so if that changes,
     the filename will also change.
     """
-    events_sorted = sorted(events, key=lambda e: int(e["identifier"]))
-    event_ids = [int(e["identifier"]) for e in events_sorted]
-    event_ids_str = "_".join([str(event_id) for event_id in event_ids])
+    events_sorted = sorted(events, key=lambda e: e["identifier"])
+    event_ids = [e["identifier"] for e in events_sorted]
+    event_ids_str = "_".join([event_id for event_id in event_ids])
     event_ids_hash = md5(event_ids_str.encode("utf-8")).hexdigest()
 
     rings_hash = md5(str(get_rings(events_sorted)).encode("utf-8")).hexdigest()
