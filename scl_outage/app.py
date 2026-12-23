@@ -49,6 +49,8 @@ EVENTS_FILE_EXPIRATION = 120
 MAINPAGE_CACHED_EXPIRATION = 60
 
 app = Quart(__name__)
+# Quart only escapes templates named .html, .xml and the like, not .jinja
+app.jinja_options = {"autoescape": True}
 
 log = logging.getLogger(__name__)
 
