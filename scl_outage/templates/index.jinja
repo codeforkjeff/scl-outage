@@ -802,17 +802,22 @@
       {% endif %}
       <div class="all-map-section">
         {% if has_any_polygons %}
-        <a
-          href="events_map/all?ts={{ ts }}{% if area %}&area={{ area|urlencode }}{% endif %}"
-          class="map-link all-map-link"
-          id="map-link-all"
-          role="button"
-          aria-expanded="false"
-          aria-controls="map-row-all"
-          data-show-label="Show Map of All Outages"
-          data-hide-label="Hide Map of All Outages"
-          onclick="toggleMap(this, 'all', event); return false;"
-        >Show Map of All Outages</a>
+          {% if area %}
+          {% set qualifier = "Filtered" %}
+          {% else %}
+          {% set qualifier = "All" %}
+          {% endif %}
+          <a
+            href="events_map/all?ts={{ ts }}{% if area %}&area={{ area|urlencode }}{% endif %}"
+            class="map-link all-map-link"
+            id="map-link-all"
+            role="button"
+            aria-expanded="false"
+            aria-controls="map-row-all"
+            data-show-label="Show Map of {{ qualifier }} Outages"
+            data-hide-label="Hide Map of {{ qualifier }} Outages"
+            onclick="toggleMap(this, 'all', event); return false;"
+          >Show Map of {{ qualifier }} Outages</a>
         <div class="all-map-panel hidden" id="map-row-all">
           <div class="map-container map-container-all">
             <div class="map-loader" id="loader-all">
