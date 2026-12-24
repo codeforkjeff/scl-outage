@@ -266,11 +266,6 @@
       color: var(--text-main);
     }
 
-    .col-title {
-      font-weight: 500;
-      color: var(--text-main);
-    }
-
     .col-affected {
       text-align: right;
       white-space: nowrap;
@@ -289,6 +284,7 @@
     }
 
     .col-start,
+    .col-duration,
     .col-etr,
     .col-updated {
       white-space: nowrap;
@@ -600,6 +596,7 @@
       .events-table td.col-affected,
       .events-table td.col-status,
       .events-table td.col-start,
+      .events-table td.col-duration,
       .events-table td.col-etr,
       .events-table td.col-updated,
       .events-table td.col-map {
@@ -689,7 +686,7 @@
       }
     };
 
-    let currentSortCol = 2;
+    let currentSortCol = 1;
     let currentSortDir = 'desc';
 
     const handleHeaderSort = (colIndex, event) => {
@@ -841,16 +838,16 @@
         <select id="sort-select" class="sort-select" onchange="sortTable(this.value)">
           <option value="0-asc">Neighborhood (Ascending)</option>
           <option value="0-desc">Neighborhood (Descending)</option>
-          <option value="1-asc">Title (Ascending)</option>
-          <option value="1-desc">Title (Descending)</option>
-          <option value="2-asc">Affected (Ascending)</option>
-          <option value="2-desc" selected>Affected (Descending)</option>
-          <option value="3-asc">Status (Ascending)</option>
-          <option value="3-desc">Status (Descending)</option>
-          <option value="4-asc">Cause (Ascending)</option>
-          <option value="4-desc">Cause (Descending)</option>
-          <option value="5-asc">Start (Ascending)</option>
-          <option value="5-desc">Start (Descending)</option>
+          <option value="1-asc">Affected (Ascending)</option>
+          <option value="1-desc" selected>Affected (Descending)</option>
+          <option value="2-asc">Status (Ascending)</option>
+          <option value="2-desc">Status (Descending)</option>
+          <option value="3-asc">Cause (Ascending)</option>
+          <option value="3-desc">Cause (Descending)</option>
+          <option value="4-asc">Start (Ascending)</option>
+          <option value="4-desc">Start (Descending)</option>
+          <option value="5-asc">Duration (Ascending)</option>
+          <option value="5-desc">Duration (Descending)</option>
           <option value="6-asc">Est Restoration (Ascending)</option>
           <option value="6-desc">Est Restoration (Descending)</option>
           <option value="7-asc">Updated (Ascending)</option>
@@ -862,11 +859,11 @@
           <thead>
             <tr>
               <th scope="col" class="col-neighborhood sortable" data-col-index="0" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(0, event)" onkeydown="handleHeaderSort(0, event)">Neighborhood<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
-              <th scope="col" class="col-title sortable" data-col-index="1" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(1, event)" onkeydown="handleHeaderSort(1, event)">Title<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
-              <th scope="col" class="col-affected sortable is-sorted" data-col-index="2" role="button" tabindex="0" aria-sort="descending" onclick="handleHeaderSort(2, event)" onkeydown="handleHeaderSort(2, event)">Affected<span class="sort-icon" aria-hidden="true">&#9660;</span></th>
-              <th scope="col" class="col-status sortable" data-col-index="3" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(3, event)" onkeydown="handleHeaderSort(3, event)">Status<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
-              <th scope="col" class="col-cause sortable" data-col-index="4" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(4, event)" onkeydown="handleHeaderSort(4, event)">Cause<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
-              <th scope="col" class="col-start sortable" data-col-index="5" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(5, event)" onkeydown="handleHeaderSort(5, event)">Start<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
+              <th scope="col" class="col-affected sortable is-sorted" data-col-index="1" role="button" tabindex="0" aria-sort="descending" onclick="handleHeaderSort(1, event)" onkeydown="handleHeaderSort(1, event)">Affected<span class="sort-icon" aria-hidden="true">&#9660;</span></th>
+              <th scope="col" class="col-status sortable" data-col-index="2" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(2, event)" onkeydown="handleHeaderSort(2, event)">Status<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
+              <th scope="col" class="col-cause sortable" data-col-index="3" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(3, event)" onkeydown="handleHeaderSort(3, event)">Cause<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
+              <th scope="col" class="col-start sortable" data-col-index="4" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(4, event)" onkeydown="handleHeaderSort(4, event)">Start<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
+              <th scope="col" class="col-duration sortable" data-col-index="5" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(5, event)" onkeydown="handleHeaderSort(5, event)">Duration<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
               <th scope="col" class="col-etr sortable" data-col-index="6" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(6, event)" onkeydown="handleHeaderSort(6, event)">Est Restoration<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
               <th scope="col" class="col-updated sortable" data-col-index="7" role="button" tabindex="0" aria-sort="none" onclick="handleHeaderSort(7, event)" onkeydown="handleHeaderSort(7, event)">Updated<span class="sort-icon" aria-hidden="true">&#9650;</span></th>
               <th scope="col" class="col-map">Map</th>
@@ -877,7 +874,6 @@
             {% set event_has_polygons = has_polygons(e) %}
             <tr class="event-row" id="row-{{ e.identifier }}">
               <td class="col-neighborhood" data-label="Neighborhood" data-sort-value="{{ neighborhood_sortable(e.neighborhood) }}">{{ e.neighborhood }}</td>
-              <td class="col-title" data-label="Title" data-sort-value="{{ e.title | lower }}">{{ e.title }}</td>
               <td class="col-affected" data-label="Affected" data-sort-value="{{ '%010d' | format(e.numPeople) }}">
                 <span class="badge-impact">{{ e.numPeople }}</span>
               </td>
@@ -886,6 +882,7 @@
               </td>
               <td class="col-cause" data-label="Cause" data-sort-value="{{ e.cause | lower }}">{{ e.cause }}</td>
               <td class="col-start" data-label="Start" data-sort-value="{{ e.startTime.isoformat() if e.startTime is not string else e.startTime }}">{{ pretty_datetime(e.startTime) }}</td>
+              <td class="col-duration" data-label="Duration" data-sort-value="{{ elapsed_sortable(e.startTime, now) }}">{{ pretty_elapsed(e.startTime, now) }}</td>
               <td class="col-etr" data-label="Est Restoration" data-sort-value="{{ e.etrTime.isoformat() if e.etrTime is not string else e.etrTime }}">{{ pretty_datetime(e.etrTime) }}</td>
               <td class="col-updated" data-label="Updated" data-sort-value="{{ e.lastUpdatedTime.isoformat() if e.lastUpdatedTime is not string else e.lastUpdatedTime }}">{{ pretty_datetime(e.lastUpdatedTime) }}</td>
               <td class="col-map" data-label="Map">

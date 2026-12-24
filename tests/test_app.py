@@ -391,3 +391,114 @@ async def test_index_escapes_html(monkeypatch):
         body = await response.get_data(as_text=True)
         assert script not in body
         assert "&lt;script&gt;" in body
+
+
+def test_pretty_elapsed_and_sortable():
+    now = datetime.datetime(2026, 12, 23, 18, 0, 0, tzinfo=app_module.TIMEZONE)
+
+    assert app_module.pretty_elapsed(None, now) == "-"
+    assert app_module.pretty_elapsed("Unknown", now) == "-"
+    assert app_module.pretty_elapsed("To Be Determined", now) == "-"
+    assert app_module.elapsed_sortable("Unknown", now) == ""
+
+    future = now + datetime.timedelta(minutes=5)
+    assert app_module.pretty_elapsed(future, now) == "-"
+    assert app_module.elapsed_sortable(future, now) == ""
+
+    assert app_module.pretty_elapsed(now, now) == "<1m"
+    assert app_module.elapsed_sortable(now, now) == "0000000000"
+
+    t_30s = now - datetime.timedelta(seconds=30)
+    assert app_module.pretty_elapsed(t_30s, now) == "<1m"
+    assert app_module.elapsed_sortable(t_30s, now) == "0000000030"
+
+    t_1m = now - datetime.timedelta(minutes=1)
+    assert app_module.pretty_elapsed(t_1m, now) == "1m"
+    assert app_module.elapsed_sortable(t_1m, now) == "0000000060"
+
+    t_45m = now - datetime.timedelta(minutes=45)
+    assert app_module.pretty_elapsed(t_45m, now) == "45m"
+
+    t_1h = now - datetime.timedelta(hours=1)
+    assert app_module.pretty_elapsed(t_1h, now) == "1h"
+
+    t_2h15m = now - datetime.timedelta(hours=2, minutes=15)
+    assert app_module.pretty_elapsed(t_2h15m, now) == "2h 15m"
+    assert app_module.elapsed_sortable(t_2h15m, now) == "0000008100"
+
+    t_1d = now - datetime.timedelta(days=1)
+    assert app_module.pretty_elapsed(t_1d, now) == "1d"
+
+    t_1d20m = now - datetime.timedelta(days=1, minutes=20)
+    assert app_module.pretty_elapsed(t_1d20m, now) == "1d 20m"
+
+    t_2d3h45m = now - datetime.timedelta(days=2, hours=3, minutes=45)
+    assert app_module.pretty_elapsed(t_2d3h45m, now) == "2d 3h 45m"
+
+    # Lexicographical sort values preserve ascending elapsed duration order
+    sort_vals = [
+        app_module.elapsed_sortable(t, now)
+        for t in ("Unknown", t_30s, t_1m, t_2h15m, t_2d3h45m)
+    ]
+    assert sort_vals == sorted(sort_vals)
+
+
+async def test_index_columns_remove_title_and_add_duration(monkeypatch):
+    now = datetime.datetime(2026, 12, 23, 18, 0, 0, tzinfo=app_module.TIMEZONE)
+    monkeypatch.setattr(app_module, "get_now", lambda: now)
+
+    raw_events = json.loads(
+        (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(encoding="utf-8")
+    )[:3]
+    events = _prepare_events(raw_events)
+    events[0]["startTime"] = now - datetime.timedelta(hours=2, minutes=15)
+    events[1]["startTime"] = now - datetime.timedelta(seconds=30)
+    events[2]["startTime"] = "Unknown"
+
+    extended = ExtendedEvents(
+        events=events,
+        events_timestamp=now.timestamp(),
+        total_outage_count=len(events),
+        total_people_affected=sum(e["numPeople"] for e in events),
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=extended)
+    )
+
+    client = app.test_client()
+    response = await client.get("/")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    # Title column removed from headers, cells, CSS, and sort controls
+    assert "col-title" not in body
+    assert 'data-label="Title"' not in body
+    assert "Title (Ascending)" not in body
+    assert "Title (Descending)" not in body
+
+    # Default sort column updated to Affected (index 1)
+    assert "let currentSortCol = 1;" in body
+    assert '<option value="1-desc" selected>Affected (Descending)</option>' in body
+    assert 'class="col-affected sortable is-sorted" data-col-index="1"' in body
+
+    # Duration column present right after Start in headers and sort controls
+    assert '<option value="4-asc">Start (Ascending)</option>' in body
+    assert '<option value="5-asc">Duration (Ascending)</option>' in body
+    assert '<option value="5-desc">Duration (Descending)</option>' in body
+    start_th = body.index('class="col-start sortable" data-col-index="4"')
+    duration_th = body.index('class="col-duration sortable" data-col-index="5"')
+    etr_th = body.index('class="col-etr sortable" data-col-index="6"')
+    assert start_th < duration_th < etr_th
+
+    # Duration cells render formatted elapsed time and sortable values right after Start
+    assert (
+        '<td class="col-duration" data-label="Duration" data-sort-value="0000008100">2h 15m</td>'
+        in body
+    )
+    assert (
+        '<td class="col-duration" data-label="Duration" data-sort-value="0000000030">&lt;1m</td>'
+        in body
+    )
+    assert (
+        '<td class="col-duration" data-label="Duration" data-sort-value="">-</td>' in body
+    )

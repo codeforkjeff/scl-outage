@@ -188,6 +188,49 @@ async def startup() -> None:
     get_neighborhood_index()
 
 
+def elapsed_seconds(
+    dt: datetime.datetime | str | None, now: datetime.datetime | None = None
+) -> int | None:
+    if not isinstance(dt, datetime.datetime):
+        return None
+    if now is None:
+        now = get_now()
+    seconds = int((now - dt).total_seconds())
+    if seconds < 0:
+        return None
+    return seconds
+
+
+def pretty_elapsed(
+    dt: datetime.datetime | str | None, now: datetime.datetime | None = None
+) -> str:
+    seconds = elapsed_seconds(dt, now)
+    if seconds is None:
+        return "-"
+    total_minutes = seconds // 60
+    if total_minutes == 0:
+        return "<1m"
+    days, rem_minutes = divmod(total_minutes, 24 * 60)
+    hours, minutes = divmod(rem_minutes, 60)
+    parts = []
+    if days:
+        parts.append(f"{days}d")
+    if hours:
+        parts.append(f"{hours}h")
+    if minutes:
+        parts.append(f"{minutes}m")
+    return " ".join(parts)
+
+
+def elapsed_sortable(
+    dt: datetime.datetime | str | None, now: datetime.datetime | None = None
+) -> str:
+    seconds = elapsed_seconds(dt, now)
+    if seconds is None:
+        return ""
+    return f"{seconds:010d}"
+
+
 @app.context_processor
 def utility_processor() -> dict[str, Callable[..., Any]]:
     def pretty_time(dt: datetime.datetime) -> str:
@@ -222,9 +265,11 @@ def utility_processor() -> dict[str, Callable[..., Any]]:
             return s
 
     return dict(
+        elapsed_sortable=elapsed_sortable,
         has_polygons=has_polygons,
         neighborhood_sortable=neighborhood_sortable,
         pretty_datetime=pretty_datetime,
+        pretty_elapsed=pretty_elapsed,
     )
 
 
