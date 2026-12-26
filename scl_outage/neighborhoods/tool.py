@@ -15,7 +15,6 @@ import httpx
 from shapely.geometry import mapping
 
 from ..maps import (
-    DEFAULT_PADDING,
     Rings,
     check_network,
     generate_map_from_rings,
@@ -102,7 +101,6 @@ async def coverage(
         rings=rings,
         output_path=target_path,
         zoom_override=13,
-        padding_miles=0.2,
         event={"title": "Neighborhood Coverage"},
     )
     print(f"Coverage map saved to {target_path}")

@@ -65,7 +65,7 @@ class Event(TypedDict):
 CACHE_DIR = "tile_cache"
 DEFAULT_INPUT = Path("events.json")
 DEFAULT_OUTPUT = Path("maps")
-DEFAULT_PADDING = 0.3  # miles
+DEFAULT_PADDING = 0.75  # miles
 DEFAULT_ZOOM = None  # auto-select
 TILE_SIZE = 256
 TARGET_WIDTH_PX = 800
@@ -81,6 +81,13 @@ FEET_PER_MILE = 5280.0
 FALLBACK_CIRCLE_DIAMETER_FEET = 200.0
 FALLBACK_CIRCLE_POINTS = 32
 
+# bound the minmax "squared" outage area to these values
+MIN_BOUND_MILES = 0.25
+MAX_BOUND_MILES = 3
+# proportional padding to use
+MIN_PADDING_MILES = 0.75
+MAX_PADDING_MILES = 1
+
 log = logging.getLogger(__name__)
 
 
@@ -91,6 +98,31 @@ def deg2num(lat: float, lon: float, zoom: int) -> tuple[float, float]:
     x = (lon + 180.0) / 360.0 * n
     y = (1.0 - math.asinh(math.tan(lat_r)) / math.pi) / 2.0 * n
     return x, y
+
+
+def calculate_padding_miles(
+    lat_min: float,
+    lat_max: float,
+    lon_min: float,
+    lon_max: float,
+    min_bound_miles: float = MIN_BOUND_MILES,
+    max_bound_miles: float = MAX_BOUND_MILES,
+    min_padding_miles: float = MIN_PADDING_MILES,
+    max_padding_miles: float = MAX_PADDING_MILES,
+) -> float:
+    """Scale map padding proportionally"""
+    ctr_lat = (lat_min + lat_max) / 2.0
+    height_miles = (lat_max - lat_min) * MILES_PER_DEG_LAT
+    width_miles = (
+        (lon_max - lon_min)
+        * MILES_PER_DEG_LAT
+        * max(math.cos(math.radians(ctr_lat)), 1e-6)
+    )
+    min_dim = min(height_miles, width_miles)
+    log.debug(f"min_dim={min_dim}")
+    clamped_dim = max(min_bound_miles, min(max_bound_miles, min_dim))
+    t = (clamped_dim - min_bound_miles) / (max_bound_miles - min_bound_miles)
+    return max_padding_miles - t * (max_padding_miles - min_padding_miles)
 
 
 def pad_bbox(
@@ -513,6 +545,22 @@ async def generate_map_from_rings(
     if e_lat_min is None or e_lat_max is None or e_lon_min is None or e_lon_max is None:
         return None
 
+    # scaling the padding to the size of outage seemed like a good idea but
+    # in practice, 0.75mi of static padding actually works pretty well.
+    # so disable calculate_padding_miles() for now.
+
+    # padding_miles = calculate_padding_miles(
+    #     e_lat_min,
+    #     e_lat_max,
+    #     e_lon_min,
+    #     e_lon_max,
+    #     min_bound_miles=min_bound_miles,
+    #     max_bound_miles=max_bound_miles,
+    #     min_padding_miles=min_padding_miles,
+    #     max_padding_miles=max_padding_miles,
+    # )
+    # log.debug(f"padding_miles={padding_miles}")
+
     lat_min, lat_max, lon_min, lon_max = pad_bbox(
         e_lat_min, e_lat_max, e_lon_min, e_lon_max, padding_miles
     )
@@ -535,9 +583,9 @@ async def generate_map_from_rings(
 async def generate_map(
     events: List[Event],
     output_path: Path,
-    zoom_override: int | None,
-    padding_miles: float,
-    use_osm: bool,
+    zoom_override: int | None = None,
+    padding_miles: float = DEFAULT_PADDING,
+    use_osm: bool = True,
 ) -> Path | None:
     rings = get_rings(events)
     return await generate_map_from_rings(
@@ -562,12 +610,6 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--input", default=str(DEFAULT_INPUT), help="Path to events.json")
     p.add_argument("--output", default=str(DEFAULT_OUTPUT), help="Output directory")
     p.add_argument("--zoom", type=int, default=None, help="Force OSM zoom level (1-18)")
-    p.add_argument(
-        "--padding",
-        type=float,
-        default=DEFAULT_PADDING,
-        help="Minimum padding around each region in miles (default 0.5)",
-    )
     p.add_argument(
         "--offline",
         action="store_true",
@@ -610,9 +652,7 @@ async def async_main() -> None:
         log.debug(f"[{i+1:>3}/{len(events)}] #{label}  {city}")
         try:
             output_path = out_dir / map_filename([ev])
-            out = await generate_map(
-                [ev], output_path, args.zoom, args.padding, use_osm
-            )
+            out = await generate_map([ev], output_path, args.zoom, use_osm)
             if out:
                 log.debug(f"ok  {out.name}")
                 ok += 1

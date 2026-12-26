@@ -513,7 +513,7 @@ async def _send_events_map(events: List[Event]) -> Response:
     image_path = output_dir / map_filename(events)
 
     if not await aiofiles.os.path.exists(image_path):
-        result = await generate_map(events, image_path, None, 0.25, True)
+        result = await generate_map(events=events, output_path=image_path)
         if result is None:
             abort(404, description="No map geometry available for events")
 

@@ -11,6 +11,7 @@ from scl_outage.maps import (
     MILES_PER_DEG_LAT,
     TARGET_WIDTH_PX,
     TILE_SIZE,
+    calculate_padding_miles,
     check_network,
     choose_zoom,
     fetch_tile,
@@ -95,6 +96,90 @@ def test_pad_bbox():
     assert lat_max > 47.7
     assert lon_min < -122.4
     assert lon_max > -122.3
+
+
+def _bbox_for_miles(
+    height_miles: float, width_miles: float, ctr_lat: float = 47.6, ctr_lon: float = -122.3
+) -> tuple[float, float, float, float]:
+    half_lat = (height_miles / 2.0) / MILES_PER_DEG_LAT
+    half_lon = (width_miles / 2.0) / (
+        MILES_PER_DEG_LAT * math.cos(math.radians(ctr_lat))
+    )
+    return (
+        ctr_lat - half_lat,
+        ctr_lat + half_lat,
+        ctr_lon - half_lon,
+        ctr_lon + half_lon,
+    )
+
+
+@pytest.mark.parametrize(
+    ("height_miles", "width_miles", "expected_padding"),
+    [
+        (0.0, 0.0, 1.0),
+        (0.1, 0.1, 1.0),
+        (0.1, 2.0, 1.0),
+        (2.0, 0.25, 1.0),
+        (0.8, 2.5, 0.95),
+        (1.625, 1.625, 0.875),
+        (4.0, 1.9, 0.85),
+        (2.45, 4.0, 0.8),
+        (3.0, 3.0, 0.75),
+        (3.5, 5.0, 0.75),
+    ],
+)
+def test_calculate_padding_miles(height_miles, width_miles, expected_padding):
+    lat_min, lat_max, lon_min, lon_max = _bbox_for_miles(height_miles, width_miles)
+    assert calculate_padding_miles(lat_min, lat_max, lon_min, lon_max) == pytest.approx(
+        expected_padding
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("height_miles", "width_miles", "expected_padding"),
+    [
+        # generate_map_from_rings currently uses static 0.75 mi padding
+        (0.1, 2.0, 0.75),
+        (0.8, 1.5, 0.75),
+        (1.625, 2.0, 0.75),
+        (3.5, 4.0, 0.75),
+    ],
+)
+async def test_generate_map_from_rings_dynamic_padding(
+    tmp_path, monkeypatch, height_miles, width_miles, expected_padding
+):
+    import scl_outage.maps as maps_mod
+
+    e_lat_min, e_lat_max, e_lon_min, e_lon_max = _bbox_for_miles(
+        height_miles, width_miles
+    )
+    rings = [
+        [
+            [e_lon_min, e_lat_min],
+            [e_lon_min, e_lat_max],
+            [e_lon_max, e_lat_max],
+            [e_lon_max, e_lat_min],
+            [e_lon_min, e_lat_min],
+        ]
+    ]
+
+    captured = {}
+
+    def fake_mpl_render(r, lat_min, lat_max, lon_min, lon_max, event=None):
+        captured["bbox"] = (lat_min, lat_max, lon_min, lon_max)
+        return Image.new("RGB", (10, 10), (255, 255, 255))
+
+    monkeypatch.setattr(maps_mod, "mpl_render", fake_mpl_render)
+
+    out_path = tmp_path / "dynamic_pad.gif"
+    result = await generate_map_from_rings(rings, out_path, use_osm=False)
+    assert result == out_path
+
+    expected_bbox = pad_bbox(
+        e_lat_min, e_lat_max, e_lon_min, e_lon_max, expected_padding
+    )
+    assert captured["bbox"] == pytest.approx(expected_bbox)
 
 
 def test_choose_zoom_meets_minimum_width():
@@ -217,7 +302,7 @@ async def test_generate_map_from_event_without_polygons_offline(tmp_path):
         "city": "North Seattle",
         "state": "WA",
     }
-    result = await generate_map([event], out_path, None, 0.25, use_osm=False)
+    result = await generate_map([event], out_path, None, use_osm=False)
     assert result == out_path
     assert out_path.exists()
     assert out_path.stat().st_size > 0

@@ -123,10 +123,8 @@ async def test_events_map_all_returns_gif_and_caches(monkeypatch, tmp_path):
     fake_gif = b"STUFF"
     calls = []
 
-    async def fake_generate_map(
-        evts, output_path, zoom_override, padding_miles, use_osm
-    ):
-        calls.append(evts)
+    async def fake_generate_map(events, output_path):
+        calls.append(events)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(fake_gif)
         return output_path
