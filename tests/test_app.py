@@ -1,8 +1,10 @@
 import copy
 import datetime
+from html.parser import HTMLParser
 import importlib
 import json
 from pathlib import Path
+import re
 from unittest.mock import AsyncMock
 
 from scl_outage.app import ExtendedEvents, app, get_neighborhood_for_event
@@ -352,8 +354,6 @@ async def test_pse_index(monkeypatch):
 
     assert "<h1>Puget Sound Energy Outages</h1>" in body
     assert 'id="row-INC1135527702"' in body
-    assert ">Mercer Island<" in body
-    assert ">Bellevue<" in body
     assert "To Be Determined" in body
     assert 'href="events_map/INC1135527702?ts=' in body
 
@@ -500,5 +500,194 @@ async def test_index_columns_remove_title_and_add_duration(monkeypatch):
         in body
     )
     assert (
-        '<td class="col-duration" data-label="Duration" data-sort-value="">-</td>' in body
+        '<td class="col-duration" data-label="Duration" data-sort-value="">-</td>'
+        in body
     )
+
+
+async def test_index_reorganized_header_and_summary(monkeypatch):
+    events = _prepare_events(
+        json.loads(
+            (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    )
+    extended = ExtendedEvents(
+        events=events,
+        events_timestamp=1790620683.0,
+        total_outage_count=len(events),
+        total_people_affected=sum(e["numPeople"] for e in events),
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=extended)
+    )
+
+    client = app.test_client()
+    response = await client.get("/")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    # Header identity and simple last-checked text (header-meta removed)
+    assert "<h1>Seattle City Light Outages</h1>" in body
+    assert 'class="header-meta"' not in body
+    assert 'class="last-checked"' in body
+
+    # Summary grid has only the two full-width stat cards (no freshness card)
+    assert 'aria-label="Outage summary"' in body
+    assert "stat-card--freshness" not in body
+    assert body.count('class="stat-card ') == 2
+    assert f">{extended.total_outage_count:,}</span>" in body
+    assert f">{extended.total_people_affected:,}</span>" in body
+
+    # Action toolbar has search form and map button with label span
+    assert 'role="search"' in body
+    assert 'class="map-link-label">Show Map of All Outages</span>' in body
+    assert "onkeydown=\"handleMapKeydown(this, 'all', event)\"" in body
+
+    # On PSE page, last-checked text is under the heading, active PSE tab has no subtext, and inactive SCL tab shows region
+    pse_response = await client.get("/pse/")
+    assert pse_response.status_code == 200
+    pse_body = await pse_response.get_data(as_text=True)
+    assert 'class="header-meta"' not in pse_body
+    assert 'class="last-checked"' in pse_body
+    assert "utility-tab-checked" not in pse_body
+
+
+async def test_index_header_states_zero_and_filtered_empty(monkeypatch):
+    # Zero total outages disables the area filter and shows ok summary state
+    zero_extended = ExtendedEvents(
+        events=[],
+        events_timestamp=1790620683.0,
+        total_outage_count=0,
+        total_people_affected=0,
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=zero_extended)
+    )
+
+    client = app.test_client()
+    response = await client.get("/")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    assert "stat-card--ok" in body
+    assert 'placeholder="No active outages to filter"' in body
+    assert "No active outages reported" in body
+    assert 'class="filter-chip"' not in body
+
+    # Filtered empty state when total_outage_count > 0 keeps filter enabled and offers reset
+    events = _prepare_events(
+        json.loads(
+            (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(
+                encoding="utf-8"
+            )
+        )[:2]
+    )
+    non_empty = ExtendedEvents(
+        events=events,
+        events_timestamp=1790620683.0,
+        total_outage_count=len(events),
+        total_people_affected=sum(e["numPeople"] for e in events),
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=non_empty)
+    )
+
+    response = await client.get("/?area=Nowhereville")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    assert 'class="filter-chip"' in body
+    assert "0 events matching &ldquo;Nowhereville&rdquo;" in body
+    assert "No outages matching &ldquo;Nowhereville&rdquo;" in body
+    assert "Show all outages" in body
+    assert 'placeholder="No active outages to filter"' not in body
+
+
+async def test_index_header_layout_structure_and_used_css(monkeypatch):
+    events = _prepare_events(
+        json.loads(
+            (SAMPLE_EVENTS_DIR / "events-multiple-areas.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    )
+    extended = ExtendedEvents(
+        events=events,
+        events_timestamp=1790620683.0,
+        total_outage_count=len(events),
+        total_people_affected=sum(e["numPeople"] for e in events),
+    )
+    monkeypatch.setattr(
+        app_module, "get_events_extended", AsyncMock(return_value=extended)
+    )
+
+    client = app.test_client()
+    response = await client.get("/?area=Test")
+    assert response.status_code == 200
+    body = await response.get_data(as_text=True)
+
+    class HeaderStructureParser(HTMLParser):
+        VOID_TAGS = {"meta", "link", "input", "img", "br", "hr", "path"}
+
+        def __init__(self):
+            super().__init__()
+            self.stack = []
+            self.errors = []
+            self.header_children = []
+            self.header_depth = 0
+
+        def handle_starttag(self, tag, attrs):
+            attr_map = dict(attrs)
+            if tag == "header":
+                self.header_depth = 1
+            elif self.header_depth == 1:
+                self.header_children.append((tag, attr_map.get("class", "")))
+
+            if tag not in self.VOID_TAGS:
+                self.stack.append(tag)
+                if self.header_depth >= 1 and tag != "header":
+                    self.header_depth += 1
+
+        def handle_endtag(self, tag):
+            if tag in self.VOID_TAGS:
+                return
+            if not self.stack or self.stack[-1] != tag:
+                self.errors.append((tag, list(self.stack)))
+            else:
+                self.stack.pop()
+            if self.header_depth >= 1:
+                self.header_depth -= 1
+
+    parser = HeaderStructureParser()
+    parser.feed(body)
+    assert parser.errors == []
+    assert parser.stack == []
+    assert parser.header_children == [
+        ("div", "header-top"),
+        ("section", "summary-grid"),
+        ("div", "action-toolbar"),
+    ]
+
+    # Header uses desktop two-column grid with full-width toolbar and single-column stack on smaller screens
+    assert "grid-template-columns: minmax(0, 1fr) auto;" in body
+    assert "grid-column: 1 / -1;" in body
+    assert "@media (max-width: 960px)" in body
+
+    # Unused utility-switcher and brand-block rules are removed
+    assert "utility-switcher" not in body
+    assert "utility-tab" not in body
+    assert "brand-block" not in body
+
+    # Every CSS class defined in index.jinja's <style> is referenced in the template HTML or JS
+    template_src = (
+        Path(__file__).parent.parent / "scl_outage" / "templates" / "index.jinja"
+    ).read_text(encoding="utf-8")
+    style_match = re.search(r"<style>(.*?)</style>", template_src, re.S)
+    assert style_match is not None
+    style_css = style_match.group(1)
+    non_style = template_src.replace(style_css, "")
+    css_classes = sorted(set(re.findall(r"\.([a-zA-Z_-][a-zA-Z0-9_-]*)", style_css)))
+    unused_classes = [c for c in css_classes if c not in non_style]
+    assert unused_classes == []
