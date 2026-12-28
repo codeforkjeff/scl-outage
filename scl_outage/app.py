@@ -43,10 +43,8 @@ from .neighborhoods.base import Match
 
 TIMEZONE = ZoneInfo("America/Los_Angeles")
 
-EVENTS_FILE_EXPIRATION = 120
-
-# this should be less than EVENTS_FILE_EXPIRATION
-MAINPAGE_CACHED_EXPIRATION = 60
+# this should be less than Utility.events_file_expiration
+MAINPAGE_CACHED_EXPIRATION = 1
 
 app = Quart(__name__)
 # Quart only escapes templates named .html, .xml and the like, not .jinja
@@ -134,6 +132,7 @@ class Utility:
     official_url: str
     feed_url: str
     events_path: str
+    events_file_expiration: int
     # env var that points at a local events file, for development
     events_path_env: str
     parse: Callable[[str], list[Event]]
@@ -146,6 +145,7 @@ UTILITIES = {
         official_url="https://www.seattle.gov/city-light/outages",
         feed_url="https://utilisocial.io/datacapable/v2/p/scl/map/events",
         events_path="events.json",
+        events_file_expiration=2,  # minutes
         events_path_env="EVENTS_PATH",
         parse=json.loads,
         get_neighborhood_for_event=lambda event: get_neighborhood_for_event(event),
@@ -155,6 +155,7 @@ UTILITIES = {
         official_url="https://www.pse.com/en/outage/outage-map",
         feed_url="https://www.pse.com/api/sitecore/OutageMap/AnonymoussMapListView",
         events_path="events-pse.json",
+        events_file_expiration=5,  # minutes
         events_path_env="PSE_EVENTS_PATH",
         parse=parse_pse_events,
         get_neighborhood_for_event=lambda event: event["city"],
@@ -186,6 +187,14 @@ if os.getenv("DEV"):
 @app.before_serving
 async def startup() -> None:
     get_neighborhood_index()
+
+
+@app.errorhandler(httpx.HTTPStatusError)
+async def handle_http_status_error(e: httpx.HTTPStatusError):
+    if e.response.status_code == 403:
+        return await render_template("403.jinja", exception=e), 403
+
+    raise e
 
 
 def elapsed_seconds(
@@ -301,7 +310,7 @@ async def get_events(utility: Utility = UTILITIES["scl"]) -> tuple[list[Event], 
                 events_timestamp = stat.st_mtime
 
             if (
-                time.time() - events_timestamp <= EVENTS_FILE_EXPIRATION
+                time.time() - events_timestamp <= utility.events_file_expiration * 60
                 and events_timestamp > 0
             ):
                 log.debug(f"Loading cached {events_path}")
@@ -309,8 +318,13 @@ async def get_events(utility: Utility = UTILITIES["scl"]) -> tuple[list[Event], 
                     raw = await f.read()
             else:
                 log.debug(f"Making request to {utility.feed_url}")
+
+                headers = {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+                }
+
                 # PSE's response is ~5 MB, so allow more time than SCL needs
-                async with httpx.AsyncClient(timeout=30.0) as client:
+                async with httpx.AsyncClient(headers=headers, timeout=30.0) as client:
                     resp = await client.get(utility.feed_url)
                     resp.raise_for_status()
                     raw = resp.text
@@ -332,7 +346,9 @@ class ExtendedEvents:
     total_people_affected: int
 
 
-@cached_async(cache=TTLCache(maxsize=len(UTILITIES), ttl=MAINPAGE_CACHED_EXPIRATION))
+@cached_async(
+    cache=TTLCache(maxsize=len(UTILITIES), ttl=MAINPAGE_CACHED_EXPIRATION * 60)
+)
 async def get_events_extended(
     utility: Utility = UTILITIES["scl"],
 ) -> ExtendedEvents:
@@ -482,7 +498,7 @@ async def index(utility_key: str) -> Response:
         "utility_key": utility_key,
         "now": now,
         "ts": int(now.timestamp()),
-        "events_file_expiration": EVENTS_FILE_EXPIRATION,
+        "events_file_expiration": utility.events_file_expiration,
         "events": events,
         "area": request.args.get("area", "").strip(),
         "has_any_polygons": any(has_polygons(e) for e in events),

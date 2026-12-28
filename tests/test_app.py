@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 from unittest.mock import AsyncMock
 
+import httpx
+import pytest
+
 from scl_outage.app import ExtendedEvents, app, get_neighborhood_for_event
 from scl_outage.maps import has_polygons, map_filename
 
@@ -689,3 +692,34 @@ async def test_index_header_layout_structure_and_used_css(monkeypatch):
     css_classes = sorted(set(re.findall(r"\.([a-zA-Z_-][a-zA-Z0-9_-]*)", style_css)))
     unused_classes = [c for c in css_classes if c not in non_style]
     assert unused_classes == []
+
+
+@pytest.mark.parametrize("path", ["/", "/pse/", "/events_map/all"])
+async def test_route_returns_403_on_http_status_error_403(monkeypatch, path):
+    request = httpx.Request("GET", "https://example.com")
+    error = httpx.HTTPStatusError(
+        "403 Forbidden",
+        request=request,
+        response=httpx.Response(403, request=request),
+    )
+    monkeypatch.setattr(app_module, "get_events_extended", AsyncMock(side_effect=error))
+
+    client = app.test_client()
+    response = await client.get(path)
+    assert response.status_code == 403
+    body = await response.get_data(as_text=True)
+    assert "There was a problem retrieving outage data. Try again later." in body
+
+
+async def test_route_returns_500_on_non_403_http_status_error(monkeypatch):
+    request = httpx.Request("GET", "https://example.com")
+    error = httpx.HTTPStatusError(
+        "502 Bad Gateway",
+        request=request,
+        response=httpx.Response(502, request=request),
+    )
+    monkeypatch.setattr(app_module, "get_events_extended", AsyncMock(side_effect=error))
+
+    client = app.test_client()
+    response = await client.get("/")
+    assert response.status_code == 500

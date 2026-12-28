@@ -1078,7 +1078,7 @@
           <span class="title-icon" aria-hidden="true">&#x26A1;</span>
           <h1>{{ utility.name }} Outages</h1>
         </div>
-        <p class="last-checked">As of {{ pretty_datetime(events_date, False) }} (&#x1F5D8; every {{ events_file_expiration }} secs).
+        <p class="last-checked">As of {{ pretty_datetime(events_date, False) }} (&#x1F5D8; every {{ events_file_expiration }} mins).
           <a href="{{ utility.official_url }}">Official page here</a>.
           View <a href="{% if utility_key == "scl" %}/pse/{% else %}/{% endif %}">
             {% if utility_key == "scl" %}Puget Sound Energy{% else %}Seattle City Light{% endif %} outages</a>
