@@ -9,15 +9,16 @@ import math
 import os
 import re
 from pathlib import Path
+import tempfile
 import time
 from typing import Any, Callable, List
+from uuid import uuid1
 from zoneinfo import ZoneInfo
 
 import aiofiles
 import aiofiles.os
 from cachetools_async import cached as cached_async
 from cachetools import cached, TTLCache
-from filelock import AsyncFileLock
 import httpx
 from quart import (
     abort,
@@ -162,11 +163,6 @@ UTILITIES = {
     ),
 }
 
-events_locks = {
-    utility: AsyncFileLock(utility.events_path + ".lock")
-    for utility in UTILITIES.values()
-}
-
 day_suffixes = defaultdict(lambda: "th", {1: "st", 2: "nd", 3: "rd"})
 special_suffixes = {11: "th", 12: "th", 13: "th"}
 
@@ -300,40 +296,36 @@ async def get_events(utility: Utility = UTILITIES["scl"]) -> tuple[list[Event], 
         if await aiofiles.os.path.exists(events_path):
             stat = await aiofiles.os.stat(events_path)
             events_timestamp = stat.st_mtime
-        lock = events_locks.get(utility)
-        if lock is None:
-            lock = AsyncFileLock(events_path + ".lock")
-            events_locks[utility] = lock
-        async with lock:
-            if await aiofiles.os.path.exists(events_path):
-                stat = await aiofiles.os.stat(events_path)
-                events_timestamp = stat.st_mtime
 
-            if (
-                time.time() - events_timestamp <= utility.events_file_expiration * 60
-                and events_timestamp > 0
-            ):
-                log.debug(f"Loading cached {events_path}")
-                async with aiofiles.open(events_path, encoding="utf-8") as f:
-                    raw = await f.read()
-            else:
-                log.debug(f"Making request to {utility.feed_url}")
+        if (
+            time.time() - events_timestamp <= utility.events_file_expiration * 60
+            and events_timestamp > 0
+        ):
+            log.debug(f"Loading cached {events_path}")
+            async with aiofiles.open(events_path, encoding="utf-8") as f:
+                raw = await f.read()
+        else:
+            log.debug(f"Making request to {utility.feed_url}")
 
-                headers = {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
-                }
+            headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36"
+            }
 
-                # PSE's response is ~5 MB, so allow more time than SCL needs
-                async with httpx.AsyncClient(headers=headers, timeout=30.0) as client:
-                    resp = await client.get(utility.feed_url)
-                    resp.raise_for_status()
-                    raw = resp.text
-                async with aiofiles.open(
-                    events_path, "w", encoding="utf-8"
-                ) as output_file:
-                    await output_file.write(raw)
-                stat = await aiofiles.os.stat(events_path)
-                events_timestamp = stat.st_mtime
+            # PSE's response is ~5 MB, so allow more time than SCL needs
+            async with httpx.AsyncClient(headers=headers, timeout=30.0) as client:
+                resp = await client.get(utility.feed_url)
+                resp.raise_for_status()
+                raw = resp.text
+
+            tmp_file = os.path.join(tempfile.gettempdir(), str(uuid1()))
+
+            async with aiofiles.open(tmp_file, "w", encoding="utf-8") as output_file:
+                await output_file.write(raw)
+
+            os.rename(tmp_file, events_path)
+
+            stat = await aiofiles.os.stat(events_path)
+            events_timestamp = stat.st_mtime
     events = utility.parse(raw)
     return (events, events_timestamp)
 
