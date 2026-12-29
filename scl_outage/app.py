@@ -555,3 +555,12 @@ async def events_map(event_ids_str: str, utility_key: str) -> Response:
         abort(404, description=f"Non existent event ids: {non_existent}")
 
     return await _send_events_map(filtered_events)
+
+
+@app.route("/robots.txt")
+async def robots_txt():
+    return (
+        "User-agent: *\nDisallow: /",
+        200,
+        {"Content-Type": "text/plain; charset=utf-8"},
+    )
